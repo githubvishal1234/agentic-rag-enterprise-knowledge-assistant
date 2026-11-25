@@ -1,0 +1,25 @@
+Northwind Traders (sample data),,,,,
+General ledger 2025-26,,,,,
+,,,,,
+Date,Voucher,Account,Narration,Debit,Credit
+01-04-2025,V001,Bank,Capital introduced,"5,00,000.00",
+01-04-2025,V001,Owner's Capital,Capital introduced,,"5,00,000.00"
+05-04-2025,V002,Office Equipment,Laptops,"1,20,000.00",
+05-04-2025,V002,Bank,Laptops,,"1,20,000.00"
+10-04-2025,V003,Purchases,Goods bought on credit,"80,000.50",
+10-04-2025,V003,Accounts Payable,Goods bought on credit,,"80,000.50"
+28-04-2025,V004,Accounts Receivable,Sales on credit,"2,10,000.00",
+28-04-2025,V004,Sales,Sales on credit,,"2,10,000.00"
+30-04-2025,V005,Rent Expense,April rent,"25,000.00",
+30-04-2025,V005,Bank,April rent,,"25,000.00"
+15-05-2025,V006,Bank,Received from customers,"1,50,000.00",
+15-05-2025,V006,Accounts Receivable,Received from customers,,"1,50,000.00"
+20-05-2025,V007,Accounts Payable,Paid supplier,"50,000.00",
+20-05-2025,V007,Bank,Paid supplier,,"50,000.00"
+31-05-2025,V008,Rent Expense,May rent,"25,000.00",
+31-05-2025,V008,Bank,May rent,,"25,000.00"
+31-05-2025,V009,Salaries,May salaries,"40,000.00",
+31-05-2025,V009,Salaries Payable,May salaries,,"40,000.00"
+31-05-2025,V010,Bank,Interest credited,"1,200.25",
+31-05-2025,V010,Interest Received,Interest credited,,"1,200.25"
+Total,,,,"12,01,200.75","12,01,200.75"

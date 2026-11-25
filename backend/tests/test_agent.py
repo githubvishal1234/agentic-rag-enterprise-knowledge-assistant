@@ -181,6 +181,10 @@ def test_endless_tool_calls_end_the_turn_cleanly(agent, model):
     assert result["answer"] == rag_agent.GAVE_UP_ANSWER
     assert len(result["tool_calls"]) == rag_agent.MAX_TOOL_ROUNDS + 1
 
+    # Near the limit the model is told to answer with what it has.
+    told = [rag_agent.WRAP_UP_PROMPT in request[0].content for request in model.requests]
+    assert told == [n >= rag_agent.WRAP_UP_AFTER for n in range(rag_agent.MAX_TOOL_ROUNDS + 1)]
+
     # The thread still works and every tool call has a result.
     model.replies = [AIMessage("Fine now.")]
     assert ask(agent, "Something simple?")["answer"] == "Fine now."

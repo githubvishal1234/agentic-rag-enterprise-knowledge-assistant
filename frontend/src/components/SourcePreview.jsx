@@ -80,6 +80,9 @@ export default function SourcePreview({ source, chunkId, onClose, onExpired }) {
 
           return (
             <div key={chunk.chunk_id}>
+              {chunk.sheet && chunk.sheet !== chunks[index - 1]?.sheet && (
+                <p className="page-label">{chunk.sheet}</p>
+              )}
               {newPage && <p className="page-label">Page {chunk.page}</p>}
               <div className="passage" ref={isCited ? cited : undefined}>
                 {chunk.text.split(/\n\s*\n/).map((paragraph, i) => (

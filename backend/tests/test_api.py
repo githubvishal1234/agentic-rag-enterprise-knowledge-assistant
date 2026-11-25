@@ -52,7 +52,7 @@ def test_store_reloads_on_startup(client, docs_dir):
 
 
 def test_rejects_unsupported_file(client, tmp_path):
-    path = tmp_path / "data.csv"
+    path = tmp_path / "data.json"
     path.write_text("a,b", encoding="utf-8")
 
     assert upload(client, path).status_code == 400

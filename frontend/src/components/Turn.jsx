@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import Feedback from "./Feedback.jsx";
+import Workings from "./Workings.jsx";
 import { copyText, describeTools, withMarkers, withoutCitationKeys } from "../text.js";
+
+const plugins = [remarkGfm];
 
 export default function Turn({ turn, onRetry, onCite }) {
   const ref = useRef(null);
@@ -39,7 +44,7 @@ function PendingAnswer({ turn }) {
 
       {turn.streamText ? (
         <div className="answer streaming">
-          <ReactMarkdown>{withoutCitationKeys(turn.streamText)}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={plugins}>{withoutCitationKeys(turn.streamText)}</ReactMarkdown>
         </div>
       ) : (
         <p className="pending" role="status">
@@ -58,6 +63,10 @@ function Answer({ result, onCite }) {
   // Stable across renders: a new component type would remount the markers on
   // every hover and drop keyboard focus.
   const components = useMemo(() => ({
+    // Wide tables scroll on their own instead of the page.
+    table({ children }) {
+      return <div className="table-scroll" tabIndex={0}><table>{children}</table></div>;
+    },
     a({ href, children }) {
       if (!href?.startsWith("#cite-")) {
         return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
@@ -93,9 +102,15 @@ function Answer({ result, onCite }) {
       <div className={`answer-layout${citations.length ? " has-sources" : ""}`}>
         <div>
           <div className="answer">
-            <ReactMarkdown components={components}>{withMarkers(result.segments)}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={plugins} components={components}>
+              {withMarkers(result.segments)}
+            </ReactMarkdown>
           </div>
-          <CopyButton result={result} />
+          {result.workings?.length > 0 && <Workings workings={result.workings} />}
+          <div className="answer-actions">
+            <CopyButton result={result} />
+            {result.rateable && <Feedback result={result} />}
+          </div>
         </div>
 
         {citations.length > 0 && (

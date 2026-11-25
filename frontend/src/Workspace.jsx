@@ -2,12 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { request, streamChat, uploadFile } from "./api.js";
 import Sidebar from "./components/Sidebar.jsx";
 import SourcePreview from "./components/SourcePreview.jsx";
+import Admin from "./pages/Admin.jsx";
 import Assistant from "./pages/Assistant.jsx";
+import Dashboard from "./pages/Dashboard.jsx";
 import Documents from "./pages/Documents.jsx";
+import Settings from "./pages/Settings.jsx";
 import { loadHistory, savedThread, saveThread, storeHistory } from "./storage.js";
 
 // Hash routes: the API already owns paths like /documents.
-const pageFromHash = () => (window.location.hash === "#/documents" ? "documents" : "assistant");
+const PAGES = ["documents", "dashboard", "admin", "settings"];
+const pageFromHash = () => PAGES.find((name) => window.location.hash === `#/${name}`) ?? "assistant";
 
 function usePage() {
   const [page, setPage] = useState(pageFromHash);
@@ -24,7 +28,8 @@ function usePage() {
 // State that outlives a page switch lives here: an answer keeps streaming and
 // uploads keep going while the other page is open.
 export default function Workspace({ role, onSignOut, onExpired }) {
-  const page = usePage();
+  const requested = usePage();
+  const page = requested === "admin" && role !== "admin" ? "assistant" : requested;
   // undefined while loading, null when the server can't be reached.
   const [health, setHealth] = useState(undefined);
   // undefined while loading, null when the list couldn't be loaded.
@@ -155,10 +160,10 @@ export default function Workspace({ role, onSignOut, onExpired }) {
 
       set({ status: "sending", progress: 0 });
       try {
-        const { chunks } = await uploadFile(file, (progress) =>
+        const { chunks, tables } = await uploadFile(file, (progress) =>
           set(progress < 1 ? { progress } : { status: "indexing" }),
         );
-        set({ status: "added", chunks });
+        set({ status: "added", chunks, tables });
         await loadDocuments();
       } catch (error) {
         if (error.status === 401) return onExpired();
@@ -208,6 +213,16 @@ export default function Workspace({ role, onSignOut, onExpired }) {
           onRemove={remove}
           onReload={loadDocuments}
           onPreview={(source) => setPreview({ source })}
+        />
+      ) : page === "dashboard" ? (
+        <Dashboard onExpired={onExpired} />
+      ) : page === "admin" ? (
+        <Admin onExpired={onExpired} />
+      ) : page === "settings" ? (
+        <Settings
+          onExpired={onExpired}
+          hasHistory={history.length > 0}
+          onClearHistory={() => updateHistory(() => [])}
         />
       ) : (
         <Assistant

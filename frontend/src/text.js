@@ -17,6 +17,11 @@ export function describeTools(calls) {
   if (searches.length) parts.push(`searched for ${listFormat.format(searches)}`);
   if (reads.length) parts.push(`read ${listFormat.format(reads)}`);
   if (sums.length) parts.push(`calculated ${listFormat.format(sums)}`);
+  if (calls.some((call) => call.name === "query_table")) parts.push("calculated from the tables");
+  const statements = [...new Set(calls
+    .filter((call) => call.name === "financial_statement")
+    .map((call) => `the ${String(call.input.statement).replaceAll("_", " ")}`))];
+  if (statements.length) parts.push(`prepared ${listFormat.format(statements)}`);
   if (calls.some((call) => call.name === "list_documents")) parts.push("listed the documents");
 
   const sentence = parts.join(", then ");
@@ -29,7 +34,7 @@ export function describeTools(calls) {
 export function withoutCitationKeys(text) {
   return text
     .replace(/\s*[[【]\s*[^[\]【】#]+#\d+(?:\s*[,，]\s*[^[\]【】#,，]+#\d+)*\s*[\]】]/g, "")
-    .replace(/\s*[[【](?:calculate|search_documents|read_document|list_documents)[\]】]/g, "")
+    .replace(/\s*[[【](?:calculate|search_documents|read_document|list_documents|list_tables|query_table|financial_statement)(?::[^\]】]*)?[\]】]/g, "")
     .replace(/\s*[[【][^\]】]*$/, "");
 }
 
@@ -68,7 +73,7 @@ export function withoutOverlap(chunks, citedId) {
     const previous = chunks[index - 1];
     const next = chunks[index + 1];
     const start = chunk.start_index;
-    const samePage = (other) => other && other.page === chunk.page;
+    const samePage = (other) => other && other.page === chunk.page && other.sheet === chunk.sheet;
 
     let from = 0;
     let to = chunk.text.length;

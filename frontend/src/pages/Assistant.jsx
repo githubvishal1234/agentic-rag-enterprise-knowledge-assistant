@@ -65,8 +65,10 @@ function Welcome({ documents, canAsk, onAsk }) {
 
       {documents?.length > 0 && (
         <ul className="starters" aria-label="Questions to start with">
-          {documents.slice(0, 4).map(({ source }) => {
-            const question = `What are the main points of the ${readableName(source)} document?`;
+          {documents.slice(0, 4).map(({ source, tables }) => {
+            const question = tables > 0
+              ? `What are the totals in ${source}?`
+              : `What are the main points of the ${readableName(source)} document?`;
             return (
               <li key={source}>
                 <button onClick={() => onAsk(question)} disabled={!canAsk}>{question}</button>

@@ -46,6 +46,11 @@ export default function Sidebar({
           Documents
           {documentCount > 0 && <span className="nav-count">{documentCount}</span>}
         </a>
+        <a href="#/dashboard" aria-current={page === "dashboard" ? "page" : undefined}>Dashboard</a>
+        {role === "admin" && (
+          <a href="#/admin" aria-current={page === "admin" ? "page" : undefined}>Admin</a>
+        )}
+        <a href="#/settings" aria-current={page === "settings" ? "page" : undefined}>Settings</a>
       </nav>
 
       <button className="new-button" aria-label="New conversation" onClick={onNew} disabled={busy}>

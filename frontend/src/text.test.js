@@ -10,6 +10,7 @@ test("citation keys are hidden while streaming, in every form seen from models",
     ["Up to 5 days【a.txt#2】. VPN【a.txt#1，b.pdf#2】 now【leave_po", "Up to 5 days. VPN now"],
     ["Six months [ a.txt#0 ].", "Six months."],
     ["15 days left [a.txt#0][calculate] now", "15 days left now"],
+    ["It is 5【calculate:output】.", "It is 5."],
     ["Partial answer [leave_po", "Partial answer"],
     ["A normal [link](https://x.y) stays", "A normal [link](https://x.y) stays"],
   ]) {
@@ -26,6 +27,17 @@ test("tools become one sentence", () => {
       { name: "calculate", input: { expression: "22 - 7" } },
     ]),
     "Searched for “a” and “b”, then calculated 22 - 7",
+  );
+});
+
+test("table tools are described without their SQL", () => {
+  assert.equal(
+    describeTools([
+      { name: "list_tables", input: {} },
+      { name: "query_table", input: { sql: "SELECT 1" } },
+      { name: "financial_statement", input: { statement: "balance_sheet" } },
+    ]),
+    "Calculated from the tables, then prepared the balance sheet",
   );
 });
 

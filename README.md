@@ -154,3 +154,28 @@ frontend build and a Docker build-and-run check on every push:
 cd backend
 ..\.venv\Scripts\python -m pytest
 ```
+
+## Accounts and tables
+
+Add ledgers, trial balances, invoices or any table as **CSV, Excel (.xlsx), Word
+or PDF**. Totals run over every row in a read-only SQLite database, and balance
+sheets, profit and loss, trial balances and common ratios are computed in Python
+with decimal arithmetic. The model chooses what to compute; it never does the
+sums. "How this was calculated" under an answer shows the query or statement.
+Try it with [data/sample/general_ledger.csv](data/sample/general_ledger.csv).
+
+Know the limits:
+
+- Accounts are classified from a type or group column, otherwise from their
+  names. Ones it can't place are listed and left out, never guessed.
+- A statement that doesn't balance is shown with a warning, not adjusted.
+- PDF tables need ruling lines. Scanned PDFs and old `.xls` files are not read.
+- Dates like 03/04/2025 are read as day/month unless the column shows otherwise.
+- Documents from different files are only added together when asked.
+- Check figures before relying on them for filing, audit or tax.
+
+## Activity
+
+Questions, timings, token use, uploads and answer ratings are recorded in
+`data/app.sqlite`. The Dashboard shows totals to everyone signed in; only admins
+see individual questions.

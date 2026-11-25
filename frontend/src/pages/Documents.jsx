@@ -107,13 +107,14 @@ export default function Documents({
 
 function DocumentTable({ documents, canEdit, onPreview, onRemove }) {
   return (
-    <table>
+    <table className="document-table">
       <thead>
         <tr>
           <th scope="col">Name</th>
           <th scope="col">Type</th>
           <th scope="col" className="number">Size</th>
           <th scope="col" className="number">Passages</th>
+          <th scope="col" className="number">Tables</th>
           <th scope="col">Added</th>
           {canEdit && <th scope="col"><span className="visually-hidden">Actions</span></th>}
         </tr>
@@ -129,6 +130,7 @@ function DocumentTable({ documents, canEdit, onPreview, onRemove }) {
             <td data-label="Type">{fileType(doc.source)}</td>
             <td data-label="Size" className="number">{formatBytes(doc.size_bytes)}</td>
             <td data-label="Passages" className="number">{doc.chunks}</td>
+            <td data-label="Tables" className="number">{doc.tables || ""}</td>
             <td data-label="Added">{formatDate(doc.uploaded_at)}</td>
             {canEdit && (
               <td className="actions">
@@ -171,11 +173,11 @@ function UploadArea({ onUpload }) {
       <button className="button primary" onClick={() => input.current.click()}>
         Add documents
       </button>
-      <p>or drop text, PDF or Word files here</p>
+      <p>or drop text, PDF, Word, Excel or CSV files here</p>
       <input
         ref={input}
         type="file"
-        accept=".txt,.pdf,.docx"
+        accept=".txt,.pdf,.docx,.csv,.xlsx"
         multiple
         hidden
         onChange={(event) => {
@@ -192,7 +194,9 @@ function uploadStatus(item) {
     case "waiting": return "Waiting";
     case "sending": return `Uploading, ${Math.round(item.progress * 100)}%`;
     case "indexing": return "Indexing";
-    case "added": return `Added, ${item.chunks} ${item.chunks === 1 ? "passage" : "passages"}`;
+    case "added":
+      return `Added, ${item.chunks} ${item.chunks === 1 ? "passage" : "passages"}`
+        + (item.tables ? ` and ${item.tables} ${item.tables === 1 ? "table" : "tables"}` : "");
     case "duplicate": return "Already in your documents";
     default: return item.error;
   }

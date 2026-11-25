@@ -154,7 +154,7 @@ h1 {
   color: var(--error);
 }
 
-input:where([type="search"], [type="password"]),
+input:where([type="search"], [type="password"], [type="text"]),
 select,
 textarea {
   min-height: var(--control);

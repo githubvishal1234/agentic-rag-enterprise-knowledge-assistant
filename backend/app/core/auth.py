@@ -48,7 +48,7 @@ def require_user(request: Request) -> str:
 
 def require_admin(role: str = Depends(require_user)) -> str:
     if role != "admin":
-        raise HTTPException(403, "Only admins can add or remove documents")
+        raise HTTPException(403, "Only admins can do this")
 
     return role
 
