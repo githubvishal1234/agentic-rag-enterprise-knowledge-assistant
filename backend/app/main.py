@@ -124,10 +124,37 @@ def documents():
             for document in app.state.store.documents
         )
 
-    return [
-        {"source": source, "chunks": chunks}
-        for source, chunks in sorted(counts.items())
-    ]
+    listing = []
+
+    for source, chunks in sorted(counts.items()):
+        # Size and date come from the stored upload; None if it's missing.
+        path = DATA_DIR / "documents" / Path(source).name
+        stat = path.stat() if path.exists() else None
+        listing.append({
+            "source": source,
+            "chunks": chunks,
+            "size_bytes": stat.st_size if stat else None,
+            "uploaded_at": stat.st_mtime if stat else None,
+        })
+
+    return listing
+
+
+@app.get("/documents/{source}/chunks", dependencies=[Depends(require_user)])
+def document_chunks(source: str):
+    """A document's passages in order, for previewing a cited source."""
+
+    with store_lock:
+        chunks = [
+            {"text": document.page_content, **document.metadata}
+            for document in app.state.store.documents
+            if document.metadata["source"] == source
+        ]
+
+    if not chunks:
+        raise HTTPException(404, f"{source} is not in the knowledge base")
+
+    return sorted(chunks, key=lambda chunk: chunk["chunk_id"])
 
 
 @app.post("/ingest", dependencies=[Depends(require_admin)])

@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import { copyText, describeTools, withMarkers, withoutCitationKeys } from "../text.js";
+
+export default function Turn({ turn, onRetry, onCite }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    ref.current.scrollIntoView({ block: "start" });
+  }, [turn.status]);
+
+  return (
+    <article className="turn" ref={ref} aria-busy={turn.status === "pending"}>
+      <h2 className="question">{turn.question}</h2>
+
+      {turn.status === "pending" && <PendingAnswer turn={turn} />}
+
+      {turn.status === "error" && (
+        <div className="turn-error" role="alert">
+          <p>Couldn't get an answer. {turn.error}</p>
+          <button className="button" onClick={onRetry}>Try again</button>
+        </div>
+      )}
+
+      {turn.status === "done" && <Answer result={turn.result} onCite={onCite} />}
+    </article>
+  );
+}
+
+// What the agent has done so far: its searches, then the answer as it's
+// written. Citations appear once the answer is complete.
+function PendingAnswer({ turn }) {
+  const calls = turn.tools ?? [];
+  const done = describeTools(calls);
+
+  return (
+    <>
+      {done && <p className="activity">{done}</p>}
+
+      {turn.streamText ? (
+        <div className="answer streaming">
+          <ReactMarkdown>{withoutCitationKeys(turn.streamText)}</ReactMarkdown>
+        </div>
+      ) : (
+        <p className="pending" role="status">
+          <span>{calls.length ? "Reading what it found" : "Searching the documents"}</span>
+        </p>
+      )}
+    </>
+  );
+}
+
+function Answer({ result, onCite }) {
+  const [active, setActive] = useState(null);
+  const { citations } = result;
+  const done = describeTools(result.tool_calls);
+
+  // Stable across renders: a new component type would remount the markers on
+  // every hover and drop keyboard focus.
+  const components = useMemo(() => ({
+    a({ href, children }) {
+      if (!href?.startsWith("#cite-")) {
+        return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
+      }
+
+      const index = Number(href.slice(6)) - 1;
+      return (
+        <sup>
+          <a
+            href={href}
+            className="marker"
+            aria-label={`Source ${index + 1}: open ${citations[index].source}`}
+            onClick={(event) => {
+              event.preventDefault();
+              onCite(citations[index]);
+            }}
+            onMouseEnter={() => setActive(index)}
+            onMouseLeave={() => setActive(null)}
+            onFocus={() => setActive(index)}
+            onBlur={() => setActive(null)}
+          >
+            {index + 1}
+          </a>
+        </sup>
+      );
+    },
+  }), [citations, onCite]);
+
+  return (
+    <>
+      {done && <p className="activity">{done}</p>}
+
+      <div className={`answer-layout${citations.length ? " has-sources" : ""}`}>
+        <div>
+          <div className="answer">
+            <ReactMarkdown components={components}>{withMarkers(result.segments)}</ReactMarkdown>
+          </div>
+          <CopyButton result={result} />
+        </div>
+
+        {citations.length > 0 && (
+          <ol className="sources" aria-label="Sources">
+            {citations.map((citation, index) => (
+              <li key={index} className={`source${active === index ? " is-active" : ""}`}>
+                <span className="source-number" aria-hidden="true">{index + 1}</span>
+                <div>
+                  <p className="source-quote"><mark>{citation.cited_text.trim().replace(/\s*\n\s*/g, "\n")}</mark></p>
+                  <button className="source-link" onClick={() => onCite(citation)}>
+                    {citation.source}{citation.page ? `, page ${citation.page}` : ""}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </>
+  );
+}
+
+function CopyButton({ result }) {
+  const [label, setLabel] = useState("Copy answer");
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(copyText(result));
+      setLabel("Copied with sources");
+    } catch {
+      setLabel("Copying isn't allowed here");
+    }
+    setTimeout(() => setLabel("Copy answer"), 2000);
+  }
+
+  return (
+    <button className="copy-button" onClick={copy} aria-live="polite">{label}</button>
+  );
+}
