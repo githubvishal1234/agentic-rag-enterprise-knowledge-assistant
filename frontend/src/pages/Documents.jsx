@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { fileType, formatBytes, formatDate } from "../text.js";
+import { filesFromDrop, SUPPORTED, summarize } from "../uploads.js";
 
 export default function Documents({
-  documents, uploads, canEdit, onUpload, onDismiss, onRemove, onReload, onPreview,
+  documents, uploads, canEdit, onUpload, onClearFinished, onRemove, onReload, onPreview,
 }) {
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
@@ -29,7 +30,7 @@ export default function Documents({
 
         {canEdit && <UploadArea onUpload={onUpload} />}
         {canEdit && uploads.length > 0 && (
-          <UploadList uploads={uploads} onRetry={(file) => onUpload([file])} onDismiss={onDismiss} />
+          <UploadList uploads={uploads} onRetry={(files) => onUpload(files)} onClearFinished={onClearFinished} />
         )}
 
         {documents === undefined && <p className="muted" role="status">Loading documents…</p>}
@@ -152,7 +153,13 @@ function DocumentTable({ documents, canEdit, onPreview, onRemove }) {
 
 function UploadArea({ onUpload }) {
   const [dragging, setDragging] = useState(false);
-  const input = useRef(null);
+  const files = useRef(null);
+  const folder = useRef(null);
+
+  const picked = (event) => {
+    onUpload([...event.target.files].filter((file) => !file.name.startsWith(".")));
+    event.target.value = "";
+  };
 
   return (
     <div
@@ -164,77 +171,126 @@ function UploadArea({ onUpload }) {
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
       }}
-      onDrop={(event) => {
+      onDrop={async (event) => {
         event.preventDefault();
         setDragging(false);
-        onUpload([...event.dataTransfer.files]);
+        onUpload(await filesFromDrop(event.dataTransfer));
       }}
     >
-      <button className="button primary" onClick={() => input.current.click()}>
+      <button className="button primary" onClick={() => files.current.click()}>
         Add documents
       </button>
-      <p>or drop text, PDF, Word, Excel or CSV files here</p>
-      <input
-        ref={input}
-        type="file"
-        accept=".txt,.pdf,.docx,.csv,.xlsx"
-        multiple
-        hidden
-        onChange={(event) => {
-          onUpload([...event.target.files]);
-          event.target.value = "";
-        }}
-      />
+      <button className="button" onClick={() => folder.current.click()}>
+        Add a folder
+      </button>
+      <p>
+        or drop files or folders here. Text, PDF, Word, Excel, CSV, or a .zip
+        of them; up to 50 MB each.
+      </p>
+      <input ref={files} type="file" accept={SUPPORTED.join(",")} multiple hidden onChange={picked} />
+      <input ref={folder} type="file" webkitdirectory="" hidden onChange={picked} />
     </div>
   );
 }
 
-function uploadStatus(item) {
-  switch (item.status) {
-    case "waiting": return "Waiting";
-    case "sending": return `Uploading, ${Math.round(item.progress * 100)}%`;
-    case "indexing": return "Indexing";
-    case "added":
-      return `Added, ${item.chunks} ${item.chunks === 1 ? "passage" : "passages"}`
-        + (item.tables ? ` and ${item.tables} ${item.tables === 1 ? "table" : "tables"}` : "");
-    case "duplicate": return "Already in your documents";
-    default: return item.error;
+const STATUS = {
+  sending: "Sending",
+  waiting: "Waiting",
+  reading: "Reading",
+  duplicate: "Already in your documents",
+};
+
+function fileStatus(file) {
+  if (file.status === "added") {
+    return `Added, ${file.chunks} ${file.chunks === 1 ? "passage" : "passages"}`
+      + (file.tables ? ` and ${file.tables} ${file.tables === 1 ? "table" : "tables"}` : "");
   }
+  if (file.status === "unpacked") return `Unpacked: ${file.detail}`;
+  if (file.status === "duplicate") return STATUS.duplicate;
+  return file.error ?? STATUS[file.status];
 }
 
-function UploadList({ uploads, onRetry, onDismiss }) {
+function UploadList({ uploads, onRetry, onClearFinished }) {
+  const { counts, total, finished, busy } = summarize(uploads);
+  const files = uploads.flatMap((group) => group.files.map((file) => ({ ...file, group })));
+  const sending = uploads.filter((group) => group.progress !== undefined);
+  // Failures and files still in progress are listed; the rest fold away.
+  const shown = (file) => !["added", "unpacked", "duplicate"].includes(file.status);
+  const added = files.filter((file) => file.status === "added" || file.status === "unpacked");
+  const duplicates = files.filter((file) => file.status === "duplicate");
+  const retryable = files
+    .filter((file) => file.status === "failed" && file.group.originals[file.name])
+    .map((file) => file.group.originals[file.name]);
+
+  const parts = [
+    counts.added && `${counts.added} added`,
+    counts.duplicate && `${counts.duplicate} already there`,
+    counts.failed && `${counts.failed} failed`,
+    busy && `${total - finished} to go`,
+  ].filter(Boolean);
+
   return (
-    <ul className="uploads" aria-label="Uploads">
-      {uploads.map((item) => {
-        const active = ["waiting", "sending", "indexing"].includes(item.status);
-        return (
-          <li key={item.id} className={item.status}>
-            <span className="upload-name">{item.file.name}</span>
-            <span className="upload-status" role="status">{uploadStatus(item)}</span>
-            {item.status === "sending" && (
-              <progress value={item.progress} aria-label={`Uploading ${item.file.name}`} />
-            )}
-            {item.status === "indexing" && (
-              <progress aria-label={`Indexing ${item.file.name}`} />
-            )}
-            <span className="upload-actions">
-              {item.status === "failed" && (
-                <button className="text-button" onClick={() => onRetry(item.file)}>Try again</button>
-              )}
-              {!active && (
-                <button
-                  className="text-button"
-                  aria-label={`Dismiss ${item.file.name}`}
-                  onClick={() => onDismiss(item.id)}
-                >
-                  Dismiss
-                </button>
-              )}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <section className="uploads" aria-label="Uploads">
+      <div className="uploads-head">
+        <p role="status">
+          <strong>{busy ? `Adding ${total} ${total === 1 ? "file" : "files"}` : "Done"}</strong>
+          {parts.length > 0 && `: ${parts.join(", ")}`}
+          {sending.length > 0 && `. Sending, ${Math.round(
+            (sending.reduce((sum, group) => sum + group.progress, 0) / sending.length) * 100,
+          )}%`}
+        </p>
+        <span className="upload-actions">
+          {retryable.length > 0 && !busy && (
+            <button className="text-button" onClick={() => onRetry(retryable)}>
+              Try the failed {retryable.length === 1 ? "one" : retryable.length} again
+            </button>
+          )}
+          {finished > 0 && <button className="text-button" onClick={onClearFinished}>Clear finished</button>}
+        </span>
+      </div>
+      {busy && <progress value={finished} max={total} aria-label="Files finished" />}
+
+      <ul>
+        {files.filter(shown).map((file, index) => (
+          <UploadItem key={`${file.name}-${index}`} file={file} />
+        ))}
+      </ul>
+
+      {duplicates.length > 0 && (
+        <details>
+          <summary>Show what was already there ({duplicates.length})</summary>
+          <ul>
+            {duplicates.map((file, index) => <UploadItem key={`${file.name}-${index}`} file={file} />)}
+          </ul>
+        </details>
+      )}
+      {added.length > 0 && (
+        <details>
+          <summary>Show what was added ({counts.added})</summary>
+          <ul>
+            {added.map((file, index) => <UploadItem key={`${file.name}-${index}`} file={file} />)}
+          </ul>
+        </details>
+      )}
+      {busy && (
+        <p className="muted">
+          You can keep working: files are read in the background, and each
+          becomes searchable as soon as it's added.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function UploadItem({ file }) {
+  return (
+    <li className={file.status}>
+      <span className="upload-name">
+        {file.name}
+        {file.inside && <span className="muted"> in {file.inside}</span>}
+      </span>
+      <span className="upload-status">{fileStatus(file)}</span>
+    </li>
   );
 }
 

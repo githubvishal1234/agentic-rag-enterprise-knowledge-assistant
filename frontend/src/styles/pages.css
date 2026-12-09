@@ -422,14 +422,49 @@
 
 .uploads {
   margin: var(--space-4) 0 0;
-  padding: 0;
-  list-style: none;
   font-size: var(--text-sm);
+}
+
+.uploads ul {
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.uploads-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: var(--space-2);
+}
+
+.uploads-head p,
+.uploads > p {
+  margin: 0;
+}
+
+.uploads > progress {
+  display: block;
+  margin-bottom: var(--space-2);
+}
+
+.uploads > p {
+  margin-top: var(--space-2);
+}
+
+.uploads details summary {
+  padding: var(--space-2) 0;
+  color: var(--action);
+  cursor: pointer;
 }
 
 .uploads li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   gap: var(--space-1) var(--space-4);
   align-items: baseline;
   padding: var(--space-2) 0;

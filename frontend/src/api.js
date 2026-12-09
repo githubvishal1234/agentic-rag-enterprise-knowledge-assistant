@@ -52,15 +52,15 @@ export async function streamChat(body, onEvent) {
   }
 }
 
-// XMLHttpRequest because fetch can't report upload progress. onProgress gets
-// 0..1; at 1 the file has arrived and the server is indexing it.
-export function uploadFile(file, onProgress) {
+// Sends files to /ingest/batch with XMLHttpRequest, because fetch can't
+// report upload progress. onProgress gets 0..1. Resolves with the job.
+export function uploadFiles(files, onProgress) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
-    form.append("file", file);
+    for (const file of files) form.append("files", file, file.name);
 
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/ingest");
+    xhr.open("POST", "/ingest/batch");
     xhr.responseType = "json";
     xhr.upload.onprogress = (event) =>
       event.lengthComputable && onProgress(event.loaded / event.total);

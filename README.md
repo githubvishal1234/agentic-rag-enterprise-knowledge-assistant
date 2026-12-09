@@ -174,6 +174,21 @@ Know the limits:
 - Documents from different files are only added together when asked.
 - Check figures before relying on them for filing, audit or tax.
 
+## Adding many documents
+
+Pick files, pick a whole folder, drop files or folders, or upload a `.zip`.
+Files go to the server in requests of up to 100 and are read in the background
+by a queue: embedded in groups (about 30% faster per file than one at a time)
+and written to the index once per group, outside the lock that searches use,
+so questions are answered while a large upload runs. Each file becomes
+searchable as its group is saved. Duplicates, unsupported types and unreadable
+files are reported per file, and the page picks an upload back up after a
+reload. API: `POST /ingest/batch` (returns a job), `GET /ingest/jobs/{id}`.
+
+Limits: 50 MB per file, 100 files per request, and a zip may hold up to 2,000
+supported files and 500 MB unpacked. Files still queued when the server stops
+are dropped and need adding again.
+
 ## Activity
 
 Questions, timings, token use, uploads and answer ratings are recorded in

@@ -42,14 +42,14 @@ from app.rag.generator import generate_answer
 from app.rag.llm import has_credentials, model_name
 from app.services.activity import ActivityLog, answer_status
 from app.services.embedding_service import EmbeddingService
-from app.services.ingestion import ingest_file
+from app.services.ingest_queue import IngestQueue
 from app.services.table_extractor import extract_tables
 from app.services.table_store import TableStore
 from app.services.vector_store import FaissVectorStore
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
-SUPPORTED_TYPES = {".txt", ".pdf", ".docx", ".csv", ".xlsx"}
+MAX_FILES_PER_REQUEST = 100
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,9 @@ async def lifespan(app: FastAPI):
     app.state.tables = tables
     app.state.activity = ActivityLog(DATA_DIR / "app.sqlite")
     app.state.agent = build_agent(store, store_lock, SqliteSaver(connection), tables)
+    app.state.uploads = IngestQueue(DATA_DIR, store, store_lock, tables, app.state.activity)
     yield
+    app.state.uploads.stop()
     connection.close()
 
 
@@ -188,53 +190,51 @@ def document_chunks(source: str):
 
 @app.post("/ingest")
 def ingest(file: UploadFile, role: str = Depends(require_admin)):
-    started = time.monotonic()
-    entry = {"source": Path(file.filename or "").name, "role": role, "size_bytes": file.size}
+    """Add one document (or a .zip) and wait until it is searchable."""
 
-    def log(**result):
-        app.state.activity.upload(**entry, **result, seconds=time.monotonic() - started)
+    job = app.state.uploads.submit([file], role)
+    job["done"].wait()
+    files = [entry for entry in job["files"] if entry["status"] != "unpacked"]
 
-    try:
-        result = add_document(file)
-    except HTTPException as error:
-        log(status="failed", error=error.detail)
-        raise
-    log(status="added", chunks=result["chunks"], tables=result["tables"])
-    return result
+    if len(files) == 1 and files[0]["status"] != "added":
+        raise HTTPException(files[0]["code"] or 422, files[0]["error"])
+
+    added = [entry for entry in files if entry["status"] == "added"]
+    return {
+        "source": file.filename and Path(file.filename).name,
+        "chunks": sum(entry["chunks"] for entry in added),
+        "tables": sum(entry["tables"] for entry in added),
+        **({"files": app.state.uploads.snapshot(job)["files"]} if len(files) > 1 else {}),
+    }
 
 
-def add_document(file: UploadFile) -> dict:
-    # Keep only the base name so uploads cannot escape the documents folder.
-    file_name = Path(file.filename or "").name
+@app.post("/ingest/batch", status_code=202)
+def ingest_batch(files: list[UploadFile], role: str = Depends(require_admin)):
+    """Queue many documents (and .zip files) and return at once. Follow the
+    job with GET /ingest/jobs/{id}."""
 
-    if Path(file_name).suffix.lower() not in SUPPORTED_TYPES:
-        raise HTTPException(400, "Supported types: .txt, .pdf, .docx, .csv, .xlsx")
+    if len(files) > MAX_FILES_PER_REQUEST:
+        raise HTTPException(413, f"Send at most {MAX_FILES_PER_REQUEST} files per request")
 
-    store = app.state.store
+    return app.state.uploads.snapshot(app.state.uploads.submit(files, role))
 
-    with store_lock:
-        if any(
-            document.metadata["source"] == file_name
-            for document in store.documents
-        ):
-            raise HTTPException(409, f"{file_name} is already ingested")
 
-        path = DATA_DIR / "documents" / file_name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(file.file.read())
+@app.get("/ingest/jobs", dependencies=[Depends(require_admin)])
+def ingest_jobs():
+    """Recent upload jobs, newest first, e.g. to pick up after a page reload."""
 
-        try:
-            chunks = ingest_file(str(path))
-            tables = extract_tables(str(path))
-        except Exception as error:
-            path.unlink()
-            raise HTTPException(422, f"Could not read {file_name}: {error}")
+    return [
+        {**job, "files": [entry for entry in job["files"] if entry["status"] != "added"]}
+        for job in app.state.uploads.recent()
+    ]
 
-        store.add_documents(chunks)
-        store.save(str(DATA_DIR / "vectorstore"))
-        app.state.tables.add(file_name, tables)
 
-    return {"source": file_name, "chunks": len(chunks), "tables": len(tables)}
+@app.get("/ingest/jobs/{job_id}", dependencies=[Depends(require_admin)])
+def ingest_job(job_id: str):
+    job = app.state.uploads.get(job_id)
+    if job is None:
+        raise HTTPException(404, "No such upload job")
+    return job
 
 
 @app.delete("/documents/{source}", dependencies=[Depends(require_admin)])

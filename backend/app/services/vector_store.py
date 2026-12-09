@@ -97,7 +97,14 @@ class FaissVectorStore:
         if not documents:
             return
 
-        embeddings = self.embedding_service.embed_documents(documents)
+        self.add_embedded(documents, self.embedding_service.embed_documents(documents))
+
+    def add_embedded(self, documents: list[Document], embeddings) -> None:
+        """Add documents whose vectors were computed already, e.g. outside a lock."""
+
+        if not documents:
+            return
+
         vectors = np.asarray(embeddings, dtype=np.float32)
 
         if self.index is None:

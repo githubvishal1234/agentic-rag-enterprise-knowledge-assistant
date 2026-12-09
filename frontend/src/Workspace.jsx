@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { request, streamChat, uploadFile } from "./api.js";
+import { request, streamChat, uploadFiles } from "./api.js";
 import Sidebar from "./components/Sidebar.jsx";
 import SourcePreview from "./components/SourcePreview.jsx";
 import Admin from "./pages/Admin.jsx";
@@ -8,6 +8,7 @@ import Dashboard from "./pages/Dashboard.jsx";
 import Documents from "./pages/Documents.jsx";
 import Settings from "./pages/Settings.jsx";
 import { loadHistory, savedThread, saveThread, storeHistory } from "./storage.js";
+import { inRequests, problemWith } from "./uploads.js";
 
 // Hash routes: the API already owns paths like /documents.
 const PAGES = ["documents", "dashboard", "admin", "settings"];
@@ -37,6 +38,8 @@ export default function Workspace({ role, onSignOut, onExpired }) {
   const [turns, setTurns] = useState([]);
   const [threadId, setThreadId] = useState(savedThread);
   const [history, setHistory] = useState(loadHistory);
+  // Groups of files sent together: { id, jobId?, progress?, files: [...] },
+  // each file { name, status, error?, chunks?, tables?, detail?, inside? }.
   const [uploads, setUploads] = useState([]);
   // The document open beside the page: { source, chunkId? }.
   const [preview, setPreview] = useState(null);
@@ -70,6 +73,17 @@ export default function Workspace({ role, onSignOut, onExpired }) {
 
     const saved = savedThread();
     if (saved) openConversation(saved);
+
+    // Uploads still being read after a page reload.
+    if (role === "admin") {
+      request("/ingest/jobs")
+        .then((jobs) => jobs.filter((job) => !job.done).forEach((job) => {
+          const id = crypto.randomUUID();
+          setUploads((all) => [...all, { id, jobId: job.id, files: job.files, originals: {} }]);
+          follow(id, job.id);
+        }))
+        .catch(() => {});
+    }
     // Once, when the workspace opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -148,36 +162,85 @@ export default function Workspace({ role, onSignOut, onExpired }) {
     setPreview(null);
   }
 
-  // One at a time: the server indexes files sequentially anyway.
+  const changeGroup = (id, change) =>
+    setUploads((all) => all.map((group) => (group.id === id ? { ...group, ...change(group) } : group)));
+
+  // Files go up in requests of up to 100; the server queues them and reads
+  // them in the background, and each request's job is followed until done.
   async function upload(files) {
-    const queue = files.map((file) => ({ id: crypto.randomUUID(), file, status: "waiting" }));
-    const retried = new Set(files.map((file) => file.name));
-    setUploads((all) => [...queue, ...all.filter((item) => !retried.has(item.file.name))]);
+    const names = new Set(files.map((file) => file.name));
+    const refused = files.filter(problemWith);
+    const groups = inRequests(files.filter((file) => !problemWith(file))).map((part) => ({
+      id: crypto.randomUUID(),
+      progress: 0,
+      originals: Object.fromEntries(part.map((file) => [file.name, file])),
+      files: part.map((file) => ({ name: file.name, status: "sending" })),
+    }));
+    if (refused.length) {
+      groups.unshift({
+        id: crypto.randomUUID(),
+        originals: {},
+        files: refused.map((file) => ({ name: file.name, status: "failed", error: problemWith(file) })),
+      });
+    }
 
-    for (const { id, file } of queue) {
-      const set = (changes) =>
-        setUploads((all) => all.map((item) => (item.id === id ? { ...item, ...changes } : item)));
+    // A retried file replaces its earlier failure.
+    setUploads((all) => [
+      ...groups,
+      ...all
+        .map((group) => ({
+          ...group,
+          files: group.files.filter((file) => !(names.has(file.name) && file.status === "failed")),
+        }))
+        .filter((group) => group.files.length),
+    ]);
 
-      set({ status: "sending", progress: 0 });
+    for (const group of groups.filter((g) => g.progress !== undefined)) {
       try {
-        const { chunks, tables } = await uploadFile(file, (progress) =>
-          set(progress < 1 ? { progress } : { status: "indexing" }),
+        const job = await uploadFiles(Object.values(group.originals), (progress) =>
+          changeGroup(group.id, () => ({ progress })),
         );
-        set({ status: "added", chunks, tables });
-        await loadDocuments();
+        changeGroup(group.id, () => ({ jobId: job.id, files: job.files, progress: undefined }));
+        follow(group.id, job.id);
       } catch (error) {
         if (error.status === 401) return onExpired();
-        set(error.status === 409
-          ? { status: "duplicate" }
-          : { status: "failed", error: error.message });
+        changeGroup(group.id, (current) => ({
+          progress: undefined,
+          files: current.files.map((file) => ({ ...file, status: "failed", error: error.message })),
+        }));
       }
+    }
+  }
+
+  // Polls a job until every file is finished, reloading the document list
+  // whenever more of them have been added.
+  async function follow(groupId, jobId) {
+    let added = 0;
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      let job;
+      try {
+        job = await request(`/ingest/jobs/${jobId}`);
+      } catch (error) {
+        if (error.status === 401) return onExpired();
+        if (error.status === 404) return; // the server restarted
+        continue;
+      }
+      changeGroup(groupId, () => ({ files: job.files }));
+      if (job.counts.added > added) {
+        added = job.counts.added;
+        loadDocuments();
+      }
+      if (job.done) return;
     }
   }
 
   // Throws when the server refuses, so the dialog can say why.
   async function remove(source) {
     await request(`/documents/${encodeURIComponent(source)}`, { method: "DELETE" });
-    setUploads((all) => all.filter((item) => item.file.name !== source));
+    setUploads((all) => all
+      .map((group) => ({ ...group, files: group.files.filter((file) => file.name !== source) }))
+      .filter((group) => group.files.length));
     if (preview?.source === source) setPreview(null);
     await loadDocuments();
   }
@@ -209,7 +272,8 @@ export default function Workspace({ role, onSignOut, onExpired }) {
           uploads={uploads}
           canEdit={role === "admin"}
           onUpload={upload}
-          onDismiss={(id) => setUploads((all) => all.filter((item) => item.id !== id))}
+          onClearFinished={() => setUploads((all) => all.filter((group) =>
+            group.files.some((file) => ["sending", "waiting", "reading"].includes(file.status))))}
           onRemove={remove}
           onReload={loadDocuments}
           onPreview={(source) => setPreview({ source })}

@@ -80,3 +80,25 @@ test("copied text lists its sources", () => {
 test("sizes", () => {
   assert.deepEqual([null, 512, 2048, 3 * 1024 * 1024].map(formatBytes), ["Unknown", "512 B", "2.0 KB", "3.0 MB"]);
 });
+
+test("bulk uploads are split into requests the server accepts", async () => {
+  const { inRequests, problemWith, summarize } = await import("./uploads.js");
+  const file = (name, size = 10) => ({ name, size });
+
+  const many = Array.from({ length: 250 }, (_, n) => file(`${n}.txt`));
+  assert.deepEqual(inRequests(many).map((r) => r.length), [100, 100, 50]);
+
+  const big = [file("a.pdf", 60e6), file("b.pdf", 60e6), file("c.pdf", 1)];
+  assert.deepEqual(inRequests(big).map((r) => r.map((f) => f.name)), [["a.pdf"], ["b.pdf", "c.pdf"]]);
+
+  assert.equal(problemWith(file("Ledger.XLSX")), null);
+  assert.equal(problemWith(file("all.zip")), null);
+  assert.match(problemWith(file("photo.png")), /Supported types/);
+  assert.match(problemWith(file("huge.pdf", 51 * 1024 * 1024)), /50 MB/);
+
+  const groups = [{ files: [{ status: "added" }, { status: "failed" }, { status: "unpacked" }] }, { files: [{ status: "reading" }] }];
+  assert.deepEqual(summarize(groups), {
+    counts: { sending: 0, waiting: 0, reading: 1, added: 1, duplicate: 0, failed: 1 },
+    total: 3, finished: 2, busy: true,
+  });
+});
