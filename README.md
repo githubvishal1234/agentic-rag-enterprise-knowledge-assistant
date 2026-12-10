@@ -3,7 +3,8 @@
 [![CI](https://github.com/githubvishal1234/agentic-rag-enterprise-knowledge-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/githubvishal1234/agentic-rag-enterprise-knowledge-assistant/actions/workflows/ci.yml)
 
 An agentic RAG assistant that answers questions over enterprise documents
-(policies, handbooks) with grounded, cited answers. A LangGraph agent decides
+(policies, handbooks, ledgers and spreadsheets) with grounded, cited answers,
+and computes figures from tables in code rather than in the model. A LangGraph agent decides
 when to retrieve, which tool to call and how to proceed across multiple steps,
 instead of following a fixed retrieve-then-generate chain.
 
@@ -12,6 +13,7 @@ calling**, served by FastAPI with a React frontend. Works with Claude or any
 OpenAI-compatible model (OpenAI, Gemini, Groq, or Ollama running locally).
 
 **→ Full setup and usage guide: [RUNNING.md](RUNNING.md)**  
+**→ What was built and measured: [docs/DELIVERY_REPORT.md](docs/DELIVERY_REPORT.md)**
 **→ Improvement plan: [ROADMAP.md](ROADMAP.md)**
 
 ## Quick start
@@ -36,18 +38,19 @@ docker run -p 8000:8000 --env-file .env -v knowledge-assistant-data:/app/data kn
 ## How it works
 
 ```
-upload ─► load (txt/pdf/docx) ─► LangChain Documents ─► chunk ─► embed ─► FAISS + BM25
-                                                                              │
-question ─► LangGraph agent (LangChain chat model, tool calling)              │
-              │   ▲                                                           │
-              ▼   │   ToolNode: search_documents ── hybrid search ────────────┘
-           tools ─┘            read_document, list_documents, calculate
-              │
+upload ─► queue ─► load (txt/pdf/docx/csv/xlsx) ─► chunk ─► embed ─► FAISS + BM25
+                        └─► tables with numbers ─► SQLite (read-only)        │
+                                                        │                     │
+question ─► LangGraph agent (LangChain chat model)      │                     │
+              │   ▲                                     │                     │
+              ▼   │   ToolNode: search_documents ───────┼── hybrid search ────┘
+           tools ─┘             read_document, list_documents, calculate
+              │                 list_tables, query_table, financial_statement
               ▼
            answer with citations [file#chunk] ─► parsed into cited segments ─► web app
 ```
 
-**Ingestion pipeline.** Text, PDF and Word files are loaded into LangChain
+**Ingestion pipeline.** Text, PDF, Word, Excel and CSV files are loaded into LangChain
 `Document`s, split with LangChain's `RecursiveCharacterTextSplitter` (500
 characters, 100 overlap), embedded locally with `all-MiniLM-L6-v2`
 (sentence-transformers) and indexed in FAISS, with a BM25 keyword index over
@@ -72,37 +75,52 @@ survive restarts and follow-up questions keep context.
 | `search_documents` | Hybrid search: FAISS vectors + BM25 keywords, merged with Reciprocal Rank Fusion |
 | `read_document` | Reading consecutive passages when a search hit is cut off |
 | `list_documents` | Questions about what the knowledge base contains |
-| `calculate` | Arithmetic such as remaining leave days or trip costs (safe evaluator, no `eval`) |
+| `calculate` | Arithmetic, statistics, loan payments and net present value (safe evaluator, no `eval`) |
+| `list_tables` | Which tables the documents contain, with columns and notes |
+| `query_table` | Totals, averages, filters and groupings: one read-only SQL `SELECT` over every row |
+| `financial_statement` | Balance sheet, profit and loss, trial balance and common ratios, computed in Python |
+
+The last three are offered only when a document contains a table with numbers.
+Searching and reading stop after 3 rounds per question, enforced by the tools.
 
 **Grounded answers.** Every passage the model sees carries a citation key
 such as `[leave_policy.txt#3]`. The agent is instructed to answer only from
 tool results and cite each claim; the keys are parsed into citations shown
 beside the answer. When the documents don't cover a question, the agent says
-so instead of guessing.
+so instead of guessing. If the model leaves its citations out, the app says the
+answer is unsourced and lists the documents it looked at.
 
 ## Features
 
 - Agentic RAG with multi-step tool calling (one search per part of a
   multi-part question, follow-up reads, calculations).
 - Hybrid retrieval with Reciprocal Rank Fusion and stopword filtering.
-- Sentence-level citations, shown as margin notes with the quoted passage.
+- Sentence-level citations, shown as margin notes; a click opens the document
+  at the cited passage.
+- Exact figures from ledgers and spreadsheets, with the working shown.
+- Bulk uploads: many files, folders or a `.zip`, read in the background.
+- Dashboard, admin log and answer ratings, built only from real activity.
 - Streaming: tool calls and answer text appear as the agent works.
 - Conversation memory persisted in SQLite; recent conversations in the UI.
-- Optional sign-in with employee and admin roles.
+- Optional sign-in with employee and admin roles, lockout after repeated wrong
+  passwords, rate limits, and conversations private to the browser that
+  started them.
 - Pluggable LLM through LangChain: Claude, OpenAI, Gemini, Groq or Ollama.
-- Docker image, GitHub Actions CI, 58 automated tests.
-- Evaluation sets for retrieval and answer quality.
+- Docker image, GitHub Actions CI, 180 backend and 9 frontend tests.
+- Evaluation sets for retrieval, answer quality and accounts.
 
 | Path | Contents |
 |---|---|
 | `backend/app/agents/rag_agent.py` | LangGraph agent, tools and graph |
 | `backend/app/rag/llm.py` | LangChain chat model selection and citation handling |
 | `backend/app/rag/generator.py` | One-shot RAG answers (`/query`) |
-| `backend/app/services/` | Loading, chunking, embeddings, FAISS store, BM25 |
-| `backend/app/main.py` | FastAPI endpoints |
+| `backend/app/services/` | Loading, chunking, embeddings, FAISS store, BM25, upload queue, tables, accounting, activity log |
+| `backend/app/api/` | FastAPI endpoints: documents, chat, activity |
+| `backend/app/core/` | Sign-in, limits, response headers, request log, settings |
+| `backend/app/main.py` | Startup and wiring |
 | `frontend/` | React web app |
 | `evaluation/` | Eval cases and runners |
-| `docs/` | BRD and FRD (Word) |
+| `docs/` | BRD and FRD (Word), audit, delivery report |
 
 ## Results
 
@@ -124,7 +142,20 @@ questions, plus 5 the documents can't answer). A pass needs the right facts
 | App | Passed | Tokens / question (median): answerable / unanswerable | Latency (median): answerable / unanswerable |
 |---|---|---|---|
 | Plain RAG (`/query`) | **31 / 31** | 684 / 682 | 0.9 s / 4.5 s |
-| Agent (`/chat`) | **31 / 31** | 1,595 / 12,849 | 8.8 s / 86 s |
+| Agent (`/chat`), before the lookup limit | 31 / 31 | 1,595 / 12,849 | 8.8 s / 86 s |
+| Agent (`/chat`), now | **31 / 31** | 1,727 / 7,834 | 10.0 s / 55 s |
+
+**Accounts** (same model; 12 questions over three sample files from two
+fictional companies: totals, statements, ratios, a loan payment, payroll). A
+pass needs every expected figure and a citation to the right file only:
+
+| Figures right | Right file cited | Passed |
+|---|---|---|
+| **12 / 12** | 11 / 12 | **11 / 12** |
+
+The miss gave the right ratio without a citation. Each eval ran once per
+question, so a few points either way is noise, and these questions were written
+by the developer.
 
 What the numbers say, and don't:
 
@@ -132,9 +163,10 @@ What the numbers say, and don't:
   shouldn't answer** (95% interval 89-100%). On this corpus the eval no
   longer separates the agent from plain RAG on accuracy: it needs harder
   questions and real documents (see ROADMAP.md).
-- **The difference is cost.** The agent searched once per part on
-  multi-part questions, but on unanswerable questions it made 7 tool calls
-  before declining, about 19x the tokens of plain RAG. The agent's latencies are inflated
+- **The difference is cost.** On unanswerable questions the agent used to make
+  7 tool calls before declining. A prompt rule against it changed nothing; a
+  limit in the tools cut the mean from 12,855 to 8,674 tokens with no loss of
+  accuracy. It is still about 11x plain RAG. The agent's latencies are inflated
   by waits on Groq's free-tier rate limit (about 1.4 s per answerable
   question when not rate-limited, in the pilot).
 - **Two fixes came from reading the transcripts.** gpt-oss writes citation
@@ -146,11 +178,63 @@ What the numbers say, and don't:
 
 ## Tests
 
-59 backend tests (scripted LLM responses, no key needed), including one
-through LangChain's real `ChatOpenAI` class against a mocked API, plus a
-frontend build and a Docker build-and-run check on every push:
+180 backend tests (scripted LLM responses, no key needed), including one
+through LangChain's real `ChatOpenAI` class against a mocked API, and 9 frontend
+tests. CI also lints and builds the web app, and builds and starts the Docker
+image, on every push to `main` and every pull request:
 
 ```powershell
 cd backend
 ..\.venv\Scripts\python -m pytest
+cd ..
+npm test --prefix frontend
 ```
+
+## Accounts and tables
+
+Add ledgers, trial balances, invoices or any table as **CSV, Excel (.xlsx), Word
+or PDF**. Totals run over every row in a read-only SQLite database, and balance
+sheets, profit and loss, trial balances and common ratios are computed in Python
+with decimal arithmetic. The model chooses what to compute; it never does the
+sums. "How this was calculated" under an answer shows the query or statement.
+Try it with [data/sample/general_ledger.csv](data/sample/general_ledger.csv).
+
+Know the limits:
+
+- Accounts are classified from a type or group column, otherwise from their
+  names. Ones it can't place are listed and left out, never guessed.
+- A statement that doesn't balance is shown with a warning, not adjusted.
+- PDF tables need ruling lines. Scanned PDFs and old `.xls` files are not read.
+- Dates like 03/04/2025 are read as day/month unless the column shows otherwise.
+- Documents from different files are only added together when asked.
+- Check figures before relying on them for filing, audit or tax.
+
+## Adding many documents
+
+Pick files, pick a whole folder, drop files or folders, or upload a `.zip`.
+Files go to the server in requests of up to 100 and are read in the background
+by a queue: embedded in groups (about 30% faster per file than one at a time)
+and written to the index once per group, outside the lock that searches use,
+so questions are answered while a large upload runs. Each file becomes
+searchable as its group is saved. Duplicates, unsupported types and unreadable
+files are reported per file, and the page picks an upload back up after a
+reload. API: `POST /ingest/batch` (returns a job), `GET /ingest/jobs/{id}`.
+
+Limits: 50 MB per file, 100 files per request, and a zip may hold up to 2,000
+supported files and 500 MB unpacked. Files still queued when the server stops
+are dropped and need adding again.
+
+## Activity
+
+Questions, timings, token use, uploads and answer ratings are recorded in
+`data/app.sqlite`. The Dashboard shows totals to everyone signed in; only admins
+see individual questions.
+
+## Before using it with real people
+
+- Turn on sign-in ([RUNNING.md, section 6](RUNNING.md#6-optional-require-sign-in));
+  without it every visitor is an admin.
+- Everyone signed in can search **every** document. There are no per-person
+  permissions, so don't add files only some people may see, such as salaries.
+- With a hosted model, questions and the passages found are sent to that provider.
+- Conversations and the question log are kept until you delete them.

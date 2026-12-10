@@ -1,0 +1,51 @@
+/* Design tokens.
+
+   The product is a marked-up document: dark ink, cool paper, and a
+   highlighter pen. Yellow means "this is the passage" (a quote, the current
+   place) and is never decoration. Teal means "you can act on this".
+   Public Sans is the interface; Literata is anything to be read: answers,
+   quotes and documents. Corners stay tight and nothing floats except the
+   dialog and the overlaid preview. */
+
+:root {
+  --ink: #1c2433;
+  --ink-raised: #2a3447;
+  --ink-text: #c3ccd9;
+  --muted: #566072;
+  --paper: #e9eef2;
+  --paper-light: #f5f7f9;
+  --surface: #ffffff;
+  --rule: #cbd3dc;
+  --rule-strong: #8490a1;
+  --highlight: #ffe97a;
+  --highlight-strong: #ffd43b;
+  --action: #0f6b6b;
+  --action-hover: #0b5555;
+  --error: #b42318;
+  --error-paper: #fdf3f2;
+
+  --font-ui: "Public Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-read: "Literata Variable", Georgia, "Times New Roman", serif;
+
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-read: 1.125rem;
+  --text-lg: 1.3125rem;
+  --text-xl: 2.25rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius: 4px;
+  --control: 40px;
+  --measure: 62ch;
+  --overlay: 0 8px 40px rgb(28 36 51 / 0.28);
+
+  color-scheme: light;
+}

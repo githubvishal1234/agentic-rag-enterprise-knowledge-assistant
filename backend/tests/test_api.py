@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import chat
 
 
 def upload(client, path):
@@ -52,7 +53,7 @@ def test_store_reloads_on_startup(client, docs_dir):
 
 
 def test_rejects_unsupported_file(client, tmp_path):
-    path = tmp_path / "data.csv"
+    path = tmp_path / "data.json"
     path.write_text("a,b", encoding="utf-8")
 
     assert upload(client, path).status_code == 400
@@ -69,14 +70,26 @@ def test_documents_lists_sources_with_chunk_counts(client, docs_dir):
 
     upload(client, docs_dir / "company_it_policy.txt")
 
-    assert client.get("/documents").json() == [
-        {"source": "company_it_policy.txt", "chunks": 2}
-    ]
+    [document] = client.get("/documents").json()
+    assert document["source"] == "company_it_policy.txt"
+    assert document["chunks"] == 2
+    assert document["size_bytes"] == (docs_dir / "company_it_policy.txt").stat().st_size
+    assert document["uploaded_at"] > 0
+
+
+def test_document_chunks_for_preview(client, docs_dir):
+    upload(client, docs_dir / "leave_policy.pdf")
+
+    chunks = client.get("/documents/leave_policy.pdf/chunks").json()
+
+    assert [c["chunk_id"] for c in chunks] == list(range(len(chunks)))
+    assert all(c["text"].strip() and c["page"] >= 1 for c in chunks)
+    assert client.get("/documents/missing.txt/chunks").status_code == 404
 
 
 def test_missing_api_key_returns_503(client, docs_dir, monkeypatch):
     upload(client, docs_dir / "company_it_policy.txt")
-    monkeypatch.setattr(main, "has_credentials", lambda: False)
+    monkeypatch.setattr(chat, "has_credentials", lambda: False)
 
     assert client.get("/health").json()["llm_configured"] is False
 
