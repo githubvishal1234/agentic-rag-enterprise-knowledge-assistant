@@ -106,6 +106,18 @@ function Answer({ result, onCite }) {
               {withMarkers(result.segments)}
             </ReactMarkdown>
           </div>
+          {result.looked_at?.length > 0 && (
+            <p className="unsourced">
+              This answer doesn't point to a passage, so check it before you rely on it.
+              The assistant had looked at{" "}
+              {result.looked_at.map((document, index) => (
+                <span key={document.source}>
+                  {index > 0 && ", "}
+                  <button className="text-button" onClick={() => onCite(document)}>{document.source}</button>
+                </span>
+              ))}.
+            </p>
+          )}
           {result.workings?.length > 0 && <Workings workings={result.workings} />}
           <div className="answer-actions">
             <CopyButton result={result} />

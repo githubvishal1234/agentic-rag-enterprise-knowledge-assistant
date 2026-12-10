@@ -57,6 +57,22 @@ Hybrid retrieval (`vector_store.py`, `bm25.py`), the LangGraph agent and its
 four tools, citation parsing, SSE streaming, SQLite conversation checkpoints,
 the eval runners and cases, Docker and CI.
 
+## Outcome (December 2026)
+
+Everything above was addressed in stages 2 to 5 except:
+
+| Finding | Status |
+|---|---|
+| Sign-in is two shared passwords | Unchanged; needs an identity provider |
+| Conversations are never deleted | Unchanged |
+| The model does not always use `calculate` | Figures from tables go through code; arithmetic on prose can still skip it |
+| Citations are prompt-based keys | Unchanged, but an answer without any is now labelled |
+| BM25 has no stemming | Unchanged |
+| Claude path never run | Unchanged; no key |
+| Policy eval is saturated | Unchanged; an accounts eval was added |
+
+See [DELIVERY_REPORT.md](DELIVERY_REPORT.md).
+
 ## Plan
 
 | Stage | Work |

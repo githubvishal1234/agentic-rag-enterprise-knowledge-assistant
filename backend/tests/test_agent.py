@@ -198,6 +198,19 @@ def test_endless_tool_calls_end_the_turn_cleanly(agent, model):
     assert call_ids == result_ids
 
 
+def test_answers_without_citations_say_what_was_looked_at(agent, model):
+    search = ("search_documents", {"query": "laptop"})
+    model.replies = [calls(search), AIMessage("Lock your laptop.")]
+    result = ask(agent, "Laptop rules?", "a")
+    assert result["citations"] == []
+    assert [d["source"] for d in result["looked_at"]] == ["company_it_policy.txt"]
+
+    model.replies = [calls(search), AIMessage("I could not find that in the documents.")]
+    assert ask(agent, "Dogs?", "b")["looked_at"] == []
+    model.replies = [AIMessage("Hello!")]
+    assert ask(agent, "Hi", "c")["looked_at"] == []
+
+
 def test_empty_reply_becomes_a_message(agent, model):
     model.replies = [AIMessage("")]
 

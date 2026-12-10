@@ -1,0 +1,201 @@
+{
+ "model": "openai/gpt-oss-120b",
+ "date": "2026-12-10",
+ "results": [
+  {
+   "id": "total-rent",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "The total rent recorded in the Northwind general ledger is **50,000**.",
+   "cited": [
+    "general_ledger.csv"
+   ],
+   "tools": [
+    "search_documents",
+    "list_tables",
+    "query_table"
+   ],
+   "tokens": 6919,
+   "seconds": 3.0
+  },
+  {
+   "id": "balance-sheet",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "**Balance Sheet – Northwind Traders (General Ledger 2025‑26)**  \n\n| Category   | Account                | Amount |\n|------------|------------------------|--------|\n| **Assets** | Bank                   | 431,200.25 |\n|            | Office Equipment       | 120,000.00 |\n|            | Accounts Receivable    | 60,000.00 |\n|            | **Total Assets**       | **611,200.25** |\n| **Liabilities** | Salaries Payable   | 40,000.50 |\n|            | Accounts Payable       | 30,000.50 |\n|            | **Total Liabilities**  | **70,000.50** |\n| **Equity** | Owner’s Capital        | 500,000.00 |\n|            | Profit for the period  | 41,199.75 |\n|            | **Total Equity**       | **541,199.75** |\n| **Total Liabilities & Equity** | | **611,200.25** |\n\n*The balance sheet balances (assets = liabilities + equity).*  \n\nSource: *Northwind Traders (sample data), General ledger 2025‑26*.",
+   "cited": [
+    "general_ledger.csv"
+   ],
+   "tools": [
+    "list_tables",
+    "financial_statement"
+   ],
+   "tokens": 4525,
+   "seconds": 23.1
+  },
+  {
+   "id": "pnl-may",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "**Profit and Loss – May 2025 (General Ledger)**  \n\n| Category | Amount |\n|---|---|\n| Interest Received (Income) | 1,200.25 |\n| **Total Income** | **1,200.25** |\n| Salaries (Expense) | 40,000.00 |\n| Rent Expense (Expense) | 25,000.00 |\n| **Total Expenses** | **65,000.00** |\n| **Net Loss** | **63,799.75** |\n\n*Source:*  \n\n*Note: Currency is not specified in the data. The file includes a note that a total/closing‑balance row was omitted to avoid double‑counting.*",
+   "cited": [
+    "general_ledger.csv"
+   ],
+   "tools": [
+    "list_tables",
+    "financial_statement"
+   ],
+   "tokens": 4578,
+   "seconds": 31.8
+  },
+  {
+   "id": "pnl-april",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "Northwind’s net profit for April 2025 was **104,999.50**",
+   "cited": [
+    "general_ledger.csv"
+   ],
+   "tools": [
+    "list_tables",
+    "financial_statement"
+   ],
+   "tokens": 4246,
+   "seconds": 33.4
+  },
+  {
+   "id": "biggest-payment",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "The largest single credit to the **Bank** account was **120 000** (no currency indicated) recorded on **2025‑04‑05** for the purchase of **Laptops**.",
+   "cited": [
+    "general_ledger.csv"
+   ],
+   "tools": [
+    "list_tables",
+    "query_table",
+    "query_table"
+   ],
+   "tokens": 5728,
+   "seconds": 38.7
+  },
+  {
+   "id": "kestrel-margin",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "The net profit is **39,000.00** and the net profit margin is **12.58 %**.",
+   "cited": [
+    "kestrel_trial_balance.xlsx"
+   ],
+   "tools": [
+    "list_tables",
+    "financial_statement"
+   ],
+   "tokens": 4316,
+   "seconds": 29.9
+  },
+  {
+   "id": "kestrel-current-ratio",
+   "pass": false,
+   "numbers": true,
+   "source": false,
+   "answer": "Kestrel Foods Ltd has a current ratio of **3.08**.",
+   "cited": [],
+   "tools": [
+    "list_tables",
+    "query_table",
+    "read_document",
+    "financial_statement"
+   ],
+   "tokens": 8407,
+   "seconds": 46.9
+  },
+  {
+   "id": "kestrel-loan",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "Kestrel Foods’ term‑loan balance is 90,000 (shown as a credit in the trial balance).  \nWith a 1 % monthly interest rate over 24 months, the amortised payment is:\n\n\\[\n\\text{Payment} = \\frac{0.01 \\times 90{,}000 \\times (1+0.01)^{24}}{(1+0.01)^{24}-1}\n\\]\n\nUsing the calculation tool gives **4 236.61** per month [ calculate ].  \n\nSo each monthly repayment would be approximately **4,236.61** (currency not specified).",
+   "cited": [
+    "kestrel_trial_balance.xlsx"
+   ],
+   "tools": [
+    "search_documents",
+    "calculate"
+   ],
+   "tokens": 5196,
+   "seconds": 35.4
+  },
+  {
+   "id": "payroll-net",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "The total net pay recorded in the payroll register for the period April to June 2025 is **1,004,220 Rs**.",
+   "cited": [
+    "payslips.csv"
+   ],
+   "tools": [
+    "search_documents",
+    "list_tables",
+    "query_table"
+   ],
+   "tokens": 8022,
+   "seconds": 53.8
+  },
+  {
+   "id": "payroll-department",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "The Engineering department had the highest gross pay, totaling **Rs 500,400**.",
+   "cited": [
+    "payslips.csv"
+   ],
+   "tools": [
+    "list_tables",
+    "query_table"
+   ],
+   "tokens": 4025,
+   "seconds": 17.9
+  },
+  {
+   "id": "payroll-month",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "**Total Net Pay by Month (Payroll Register)**  \n\n| Month | Total Net Pay (Rs.) |\n|-------|--------------------|\n| 2025‑04 | 328,740 |\n| 2025‑05 | 328,740 |\n| 2025‑06 | 346,740 |\n\nThese totals are summed from the payroll register’s net‑pay column for each month.",
+   "cited": [
+    "payslips.csv"
+   ],
+   "tools": [
+    "list_tables",
+    "query_table"
+   ],
+   "tokens": 4145,
+   "seconds": 17.4
+  },
+  {
+   "id": "payroll-average",
+   "pass": true,
+   "numbers": true,
+   "source": true,
+   "answer": "The average TDS deducted per employee per month in the payroll register is **₹ 6,801.11**.",
+   "cited": [
+    "payslips.csv"
+   ],
+   "tools": [
+    "list_tables",
+    "query_table"
+   ],
+   "tokens": 4073,
+   "seconds": 20.3
+  }
+ ]
+}

@@ -148,16 +148,23 @@ turn on sign-in first ([section 6](#6-optional-require-sign-in)).
 
 ## 5. Use it
 
-1. **Add documents**: click *Add documents* in the left panel, or drag files
-   onto it. Text (`.txt`), PDF and Word (`.docx`) files work. Sample files
-   are in `data\sample` and `data\eval_corpus` (11 fictional policy documents).
+1. **Add documents**: on *Documents*, click *Add documents* or *Add a folder*, or
+   drop files there. Text, PDF, Word (`.docx`), Excel (`.xlsx`), CSV and `.zip`
+   files work, up to 50 MB each. Samples are in `data\sample` (including a
+   ledger, a payroll register and a trial balance) and `data\eval_corpus` (11
+   fictional policy documents).
 2. **Ask a question**: type in the box at the bottom and press Enter
-   (Shift+Enter for a new line).
-3. **Check the answer**: numbered markers in the answer match the quoted
-   passages in the margin. Hover a marker to highlight its passage.
+   (Shift+Enter for a new line). With accounts loaded, ask for totals,
+   *"Prepare the balance sheet from the general ledger"*, profit for a month, or
+   ratios. Name the company or file if you have several.
+3. **Check the answer**: numbered markers match the quoted passages beside the
+   answer; click one to open the document there. For figures, open *How this was
+   calculated*. *Was this right?* records a rating.
 4. **Follow up**: the conversation remembers earlier questions. *New
    conversation* starts fresh; *Recent conversations* reopens old ones.
-5. **Remove a document**: hover it in the list and click *Remove*.
+5. **Remove a document**: click *Remove* in its row on *Documents*.
+6. **See how it's going**: *Dashboard* shows questions, answer times and token
+   use; *Admin* (admins only) shows each question and upload.
 
 If a red notice says answers are off, the backend has no AI model set:
 see [section 3](#3-choose-an-ai-model-and-add-your-key).
@@ -221,17 +228,18 @@ set `LLM_BASE_URL=http://host.docker.internal:11434/v1` in `.env`.
 
 ## 8. Tests
 
-The 58 backend tests use fake AI responses, so they need no key and cost
-nothing:
+The backend tests use fake AI responses, so they need no key and cost nothing:
 
 ```powershell
 cd backend
 ..\.venv\Scripts\python -m pytest
 cd ..
+npm test --prefix frontend
+npm run lint --prefix frontend
 ```
 
-GitHub Actions runs the same tests, builds the web app and builds and
-starts the Docker image on every push (see the CI badge in the README).
+GitHub Actions runs the same checks, builds the web app, and builds and starts
+the Docker image on every push to `main` and every pull request.
 
 ## 9. Evaluations
 
@@ -274,6 +282,18 @@ the same command again: finished questions are skipped. Token usage is
 recorded for every provider; cost is calculated for Claude models and shows
 as "not measured" for others (add their prices to `PRICES` in
 `evaluation/run_answer_eval.py` to see it).
+
+### Accounts eval (uses your AI model)
+
+Asks 12 questions about the sample ledger, payroll register and trial balance
+and checks the figures and the cited file (about 65K tokens):
+
+```powershell
+.venv\Scripts\python evaluation\run_accounts_eval.py
+```
+
+Results go to `evaluation/accounts_results.json`. Last run: 11/12 (all 12 had
+the right figures; one left out its citation).
 
 ## 10. API reference
 

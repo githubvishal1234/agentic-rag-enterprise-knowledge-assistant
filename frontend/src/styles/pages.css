@@ -136,6 +136,15 @@
   background: var(--highlight);
 }
 
+.unsourced {
+  max-width: var(--measure);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  background: var(--paper-light);
+  border-left: 3px solid var(--rule-strong);
+}
+
 .answer-actions {
   display: flex;
   flex-wrap: wrap;

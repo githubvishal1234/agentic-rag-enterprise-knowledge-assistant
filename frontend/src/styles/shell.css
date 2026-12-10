@@ -159,6 +159,7 @@
 
 .account button {
   padding: 0;
+  white-space: nowrap;
   color: #fff;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -167,6 +168,12 @@
 }
 
 /* Document preview */
+
+.preview-body > :first-child .page-label {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
 
 .preview {
   display: flex;

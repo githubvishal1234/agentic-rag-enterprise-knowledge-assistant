@@ -32,6 +32,7 @@ from langgraph.prebuilt import InjectedState, ToolNode
 
 from app.rag import llm
 from app.services import accounting
+from app.services.activity import answer_status
 from app.services.table_store import TableStore, describe
 from app.services.vector_store import FaissVectorStore
 
@@ -518,6 +519,11 @@ def summarize_turn(messages: list[BaseMessage]) -> dict:
         "segments": segments,
         "citations": citations,
         "tool_calls": tool_calls,
+        # Models sometimes leave the citations out. Then the reader gets the
+        # documents that were looked at, which is not the same as sources.
+        "looked_at": [] if citations or answer_status(
+            answer, 0, answer in (GAVE_UP_ANSWER, NO_ANSWER)
+        ) != "answered" else looked_at(turn),
         # What was computed, so the figures can be checked.
         "workings": [
             message.artifact["working"]
@@ -525,6 +531,18 @@ def summarize_turn(messages: list[BaseMessage]) -> dict:
             if isinstance(message, ToolMessage) and isinstance(message.artifact, dict)
         ],
     }
+
+
+def looked_at(turn: list[BaseMessage]) -> list[dict]:
+    """One passage, the first returned, from each document used in a turn."""
+
+    first = {}
+    for message in turn:
+        if isinstance(message, ToolMessage):
+            for chunk in artifact_chunks(message):
+                meta = chunk["metadata"]
+                first.setdefault(meta["source"], {"source": meta["source"], "chunk_id": meta["chunk_id"]})
+    return list(first.values())
 
 
 def turn_usage(messages: list[BaseMessage]) -> dict:
