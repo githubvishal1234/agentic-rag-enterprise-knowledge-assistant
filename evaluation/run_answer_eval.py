@@ -34,6 +34,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import zip_longest
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -44,8 +45,10 @@ from langchain_core.callbacks import get_usage_metadata_callback  # noqa: E402
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402
 
 from app import main  # noqa: E402
+from app.api import chat  # noqa: E402
 from app.agents import rag_agent  # noqa: E402
 from app.rag import generator, llm  # noqa: E402
+from app.schemas.chat import ChatRequest, QueryRequest  # noqa: E402
 
 CORPUS_DIR = ROOT / "data" / "eval_corpus"
 CASES_FILE = ROOT / "evaluation" / "cases.jsonl"
@@ -208,9 +211,11 @@ def run_case(case: dict, app_name: str) -> dict:
 
     with get_usage_metadata_callback() as usage:
         if app_name == "query":
-            output = main.query(main.QueryRequest(question=case["question"]))
+            output = chat.answer_once(main.app.state, QueryRequest(question=case["question"]))
         else:
-            output = main.chat(main.ChatRequest(message=case["question"]))
+            output = chat.answer_with_agent(
+                main.app.state, ChatRequest(message=case["question"]), str(uuid4()), "admin"
+            )
 
     latency = time.perf_counter() - started
     by_model = dict(usage.usage_metadata)

@@ -252,7 +252,7 @@ def clean_table(raw: list[list], source: str, label: str, page: int | None = Non
         " ".join(c for row in kept for c in row if isinstance(c, str))
     )
     if stated:
-        notes.append(f"Currency stated in the data: {', '.join(dict.fromkeys(stated))}.")
+        notes.append(f"Currency stated in the data: {', '.join(dict.fromkeys(s.rstrip('.') for s in stated))}.")
     table = Table(source, label, names, [list(row) for row in zip(*converted)], page, notes, title)
     return table if table.numeric else None
 

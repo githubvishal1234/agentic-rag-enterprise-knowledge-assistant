@@ -183,7 +183,10 @@ def test_endless_tool_calls_end_the_turn_cleanly(agent, model):
 
     # Near the limit the model is told to answer with what it has.
     told = [rag_agent.WRAP_UP_PROMPT in request[0].content for request in model.requests]
-    assert told == [n >= rag_agent.WRAP_UP_AFTER for n in range(rag_agent.MAX_TOOL_ROUNDS + 1)]
+    assert told == [n >= rag_agent.MAX_LOOKUP_ROUNDS for n in range(rag_agent.MAX_TOOL_ROUNDS + 1)]
+    # And the tools stop looking things up.
+    stopped = [m.content == rag_agent.LOOKUPS_USED for m in tool_messages(model.requests[-1])]
+    assert stopped == [n >= rag_agent.MAX_LOOKUP_ROUNDS for n in range(rag_agent.MAX_TOOL_ROUNDS)]
 
     # The thread still works and every tool call has a result.
     model.replies = [AIMessage("Fine now.")]
@@ -285,7 +288,7 @@ def test_chat_stream_reports_llm_errors(client, monkeypatch):
     events = stream_events(client, {"message": "Hi"})
 
     assert events[-1]["type"] == "error"
-    assert "LLM request failed" in events[-1]["detail"]
+    assert "can't be reached" in events[-1]["detail"]
 
 
 # --- A real LangChain provider class over a mocked HTTP API -----------------

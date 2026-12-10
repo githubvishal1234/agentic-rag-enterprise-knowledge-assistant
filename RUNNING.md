@@ -167,20 +167,36 @@ see [section 3](#3-choose-an-ai-model-and-add-your-key).
 Sign-in is off by default. To turn it on, set passwords in `.env`:
 
 ```ini
-POLICY_DESK_PASSWORD=choose-an-employee-password
-POLICY_DESK_ADMIN_PASSWORD=choose-an-admin-password
-POLICY_DESK_SECRET=any-long-random-text
+ASSISTANT_PASSWORD=choose-an-employee-password
+ASSISTANT_ADMIN_PASSWORD=choose-an-admin-password
+ASSISTANT_SECRET=any-long-random-text
 ```
 
-- **Employees** can ask questions and read conversations.
+- **Employees** can ask questions and read their own conversations.
 - **Admins** can also add and remove documents.
-- `POLICY_DESK_SECRET` signs the session cookie. Without it, everyone is
+- `ASSISTANT_SECRET` signs the session cookie. Without it, everyone is
   signed out whenever the server restarts.
-- Behind HTTPS, also set `POLICY_DESK_HTTPS_ONLY=1`.
+- Behind HTTPS, also set `ASSISTANT_HTTPS_ONLY=1`.
 
-Sessions last 8 hours. Wrong passwords are slowed down but there is no
-lockout, so put the app behind a VPN or a reverse proxy before exposing it
-to the internet.
+Settings named `POLICY_DESK_...` in an older `.env` still work.
+
+What sign-in gives you:
+
+- Sessions last 8 hours. Ten wrong passwords in 15 minutes block that address
+  until the 15 minutes are over.
+- A conversation belongs to the browser that started it. Nobody else can open,
+  continue or rate it, and signing out gives it up. Admins can still see the
+  questions asked, on the Admin page.
+- Each person can ask 20 questions a minute (`ASSISTANT_QUESTIONS_PER_MINUTE`).
+
+What it doesn't: everyone in a role shares one password, and everyone who is
+signed in can search every document. Don't add documents that only some
+employees may see.
+
+Behind a reverse proxy, start uvicorn with `--proxy-headers` and
+`--forwarded-allow-ips` set to the proxy's address; otherwise everyone seems to
+come from one address, and one person's wrong passwords block them all. Run one
+server process: the limits and the upload queue live in its memory.
 
 ## 7. Run with Docker
 
@@ -268,14 +284,22 @@ Interactive docs: **http://localhost:8000/docs**
 | `GET /health` | Status; whether a model and sign-in are configured | anyone |
 | `POST /login`, `POST /logout`, `GET /me` | Sign-in | anyone |
 | `GET /documents` | Files in the knowledge base | employee |
-| `POST /ingest` | Upload a `.txt`, `.pdf` or `.docx` file | admin |
+| `GET /documents/{name}/chunks` | A document's passages | employee |
+| `POST /ingest` | Add one file (text, PDF, Word, Excel, CSV or `.zip`) and wait | admin |
+| `POST /ingest/batch` | Queue up to 100 files; returns a job | admin |
+| `GET /ingest/jobs`, `GET /ingest/jobs/{id}` | Progress of uploads | admin |
 | `DELETE /documents/{name}` | Remove a file | admin |
 | `POST /query` | One-shot answer: `{"question", "k"}` | employee |
 | `POST /chat` | Agent answer: `{"message", "thread_id"?}` | employee |
 | `POST /chat/stream` | Same as `/chat`, streamed as Server-Sent Events | employee |
-| `GET /chat/{thread_id}` | A conversation so far | employee |
+| `GET /chat/{thread_id}` | A conversation so far | whoever started it |
+| `PUT /feedback` | Rate an answer | whoever asked |
+| `GET /stats`, `GET /settings` | Dashboard figures; how the server is set up | employee |
+| `GET /admin/queries`, `GET /admin/uploads` | Logs of questions and uploads | admin |
 
-With sign-in off, everyone counts as admin.
+With sign-in off, everyone counts as admin and all conversations are open.
+Too many requests answer `429` with a `Retry-After` header; a request body over
+1 MB (110 MB for uploads) answers `413`.
 
 Example without the web app:
 
@@ -291,11 +315,17 @@ curl.exe -X POST http://localhost:8000/chat -H "Content-Type: application/json" 
 | `data/documents/` | Uploaded files |
 | `data/vectorstore/` | The search index (FAISS + chunk texts) |
 | `data/conversations.sqlite` | Conversations |
+| `data/tables.sqlite` | Tables read from documents, for calculations |
+| `data/app.sqlite` | Question and upload log, ratings, conversation owners |
 | `.env` | Your keys and settings |
 
 All of these are in `.gitignore`. To start over with an empty knowledge
-base, stop the server and delete `data/documents`, `data/vectorstore` and
-`data/conversations.sqlite`.
+base, stop the server and delete `data/documents`, `data/vectorstore` and the
+`data/*.sqlite*` files.
+
+The server logs one JSON line per request to its console: route, status and
+time, without file names, questions or conversation ids. Each response carries
+the same id in `X-Request-ID`.
 
 ## 12. Troubleshooting
 
@@ -303,12 +333,14 @@ base, stop the server and delete `data/documents`, `data/vectorstore` and
 |---|---|
 | "Answers are off until the server has an AI model configured" | Fill in one option in `.env` ([section 3](#3-choose-an-ai-model-and-add-your-key)) and restart the backend. |
 | "Can't reach the server" in the web app | Start the backend (section 4) and reload the page. |
-| `LLM request failed: ... 401` | The API key is wrong or expired. |
-| `LLM request failed: ... 404` / model not found | `LLM_MODEL` isn't a model your provider offers; check its model list. |
-| `LLM request failed: Connection error` | No internet, or with Ollama: start it (`ollama serve`) and check `LLM_BASE_URL`. |
+| "The AI service rejected the server's key" | The API key is wrong or expired. |
+| "The AI service doesn't offer the configured model" | `LLM_MODEL` isn't a model your provider offers; check its model list. |
+| "The AI service can't be reached" | No internet, or with Ollama: start it (`ollama serve`) and check `LLM_BASE_URL`. |
+| "The AI service has reached its usage limit" | Your provider's rate or daily limit. The Admin page shows the provider's full message. |
+| "Too many wrong passwords" | Wait 15 minutes, or restart the server. |
 | Answers without citation markers | The model ignored the citation instructions; use a larger model. |
 | First backend start is slow or fails offline | It downloads the embedding model once; connect to the internet for the first start. |
 | `npm ci` fails with "Missing ... from lock file" | Run `npm install --prefix frontend`; the project's `frontend/.npmrc` keeps installs consistent. |
 | Port 8000 or 5173 already in use | Add `--port 8001` to the backend command (and update `frontend/vite.config.js`), or stop the other program. |
-| Signed out after every restart | Set `POLICY_DESK_SECRET` in `.env`. |
+| Signed out after every restart | Set `ASSISTANT_SECRET` in `.env`. |
 | `docker build` is slow | It downloads PyTorch and the embedding model; later builds reuse the cache. |

@@ -55,7 +55,10 @@ class IngestQueue:
         self.work: queue.Queue = queue.Queue()
         # Files found inside a zip go before everything else queued.
         self.front: deque = deque()
-        # Names being processed, so two uploads of one name can't both be added.
+        self.stopping = threading.Event()
+        # Names being processed, so two uploads of one name can't both be
+        # added. Case doesn't count: on Windows and macOS Report.txt and
+        # report.txt are the same file, and one would overwrite the other.
         self.claimed: set[str] = set()
 
         shutil.rmtree(self.incoming, ignore_errors=True)
@@ -91,6 +94,10 @@ class IngestQueue:
                 copied = copy_limited(upload.file, path)
             except ValueError:
                 self._finish(job, entry, "failed", f"Larger than {megabytes(MAX_FILE_BYTES)}", code=413)
+                continue
+            except OSError:
+                logger.exception("Could not store an upload")
+                self._finish(job, entry, "failed", "Could not store this file; its name may not be allowed", code=422)
                 continue
             entry["size_bytes"] = copied
             entry["path"] = path
@@ -135,7 +142,7 @@ class IngestQueue:
                     pending = []
                 continue
 
-            if job is None:  # stop
+            if job is None or self.stopping.is_set():
                 if pending:
                     self._commit(pending)
                 return
@@ -172,19 +179,19 @@ class IngestQueue:
 
         name = entry["name"]
         with self.store_lock:
-            exists = any(d.metadata["source"] == name for d in self.store.documents)
-        if exists or name in self.claimed:
+            exists = any(d.metadata["source"].casefold() == name.casefold() for d in self.store.documents)
+        if exists or name.casefold() in self.claimed:
             self._finish(job, entry, "duplicate", f"{name} is already ingested", code=409)
             return None
 
-        self.claimed.add(name)
+        self.claimed.add(name.casefold())
         entry["status"] = "reading"
         started = time.monotonic()
         try:
             chunks = ingest_file(str(path))
             found = extract_tables(str(path))
         except Exception as error:
-            self.claimed.discard(name)
+            self.claimed.discard(name.casefold())
             self._finish(job, entry, "failed", f"Could not read {name}: {error}", code=422)
             return None
 
@@ -282,7 +289,7 @@ class IngestQueue:
                 failed = False
 
         for job, entry, file_chunks, found in pending:
-            self.claimed.discard(entry["name"])
+            self.claimed.discard(entry["name"].casefold())
             entry["seconds"] = entry.get("seconds", 0.0) + share
             if failed:
                 self._finish(job, entry, "failed", "Could not save the index", code=500)
@@ -343,6 +350,9 @@ class IngestQueue:
         return [self.snapshot(job) for job in reversed(jobs)]
 
     def stop(self) -> None:
+        """Finish the current group and drop the rest."""
+
+        self.stopping.set()
         self.work.put((None, None))
         self.worker.join(timeout=60)
 

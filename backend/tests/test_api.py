@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import chat
 
 
 def upload(client, path):
@@ -88,7 +89,7 @@ def test_document_chunks_for_preview(client, docs_dir):
 
 def test_missing_api_key_returns_503(client, docs_dir, monkeypatch):
     upload(client, docs_dir / "company_it_policy.txt")
-    monkeypatch.setattr(main, "has_credentials", lambda: False)
+    monkeypatch.setattr(chat, "has_credentials", lambda: False)
 
     assert client.get("/health").json()["llm_configured"] is False
 

@@ -84,7 +84,17 @@ STATEMENT_PROMPT = (
 )
 STATEMENT_FIRST = "Call financial_statement first (it also returns totals and ratios), then use this if more is needed."
 
-# Added to the prompt once most rounds are used.
+# Rounds of searching or reading allowed per question. Left alone, models keep
+# rewording a search for something the documents don't contain; telling them
+# not to (eval v2) changed nothing, so the tools themselves stop.
+MAX_LOOKUP_ROUNDS = 3
+LOOKUPS = {"search_documents", "read_document"}
+LOOKUPS_USED = (
+    "No more lookups for this question. Answer now from the passages you have; "
+    "if they don't contain the answer, say you could not find it in the documents."
+)
+
+# Added to the prompt once the lookups or most rounds are used.
 WRAP_UP_AFTER = 4
 WRAP_UP_PROMPT = (
     " You have used most of your lookups for this question. Do not call any "
@@ -207,10 +217,13 @@ def build_agent(
     # ToolMessage artifact, which is how citations are resolved later.
 
     @tool(response_format="content_and_artifact")
-    def search_documents(query: str) -> tuple[str, list[dict]]:
+    def search_documents(query: str, state: Annotated[dict, InjectedState]) -> tuple[str, list[dict]]:
         """Search the company documents (policies, handbooks) and return the
         most relevant passages. Use specific queries; search again with
         different wording if the results miss."""
+
+        if rounds_used(state["messages"], LOOKUPS) > MAX_LOOKUP_ROUNDS:
+            return LOOKUPS_USED, []
 
         with store_lock:
             chunks = store.hybrid_search(query, k=5)
@@ -221,10 +234,15 @@ def build_agent(
         return llm.format_passages(chunks), chunks
 
     @tool(response_format="content_and_artifact")
-    def read_document(source: str, start_chunk: int = 0) -> tuple[str, list[dict]]:
+    def read_document(
+        source: str, state: Annotated[dict, InjectedState], start_chunk: int = 0
+    ) -> tuple[str, list[dict]]:
         """Read consecutive passages of one document, starting at a chunk
         number, to see a whole section. `source` is the file name exactly as
         shown in search results or list_documents."""
+
+        if rounds_used(state["messages"], LOOKUPS) > MAX_LOOKUP_ROUNDS:
+            return LOOKUPS_USED, []
 
         with store_lock:
             chunks = sorted(
@@ -371,7 +389,10 @@ def build_agent(
         prompt = SYSTEM_PROMPT + (TABLE_PROMPT if has_tables else "") + llm.CITATION_INSTRUCTIONS
         if has_tables and needs_statement(state["messages"]):
             prompt += STATEMENT_PROMPT
-        if rounds_used(state["messages"]) >= WRAP_UP_AFTER:
+        if (
+            rounds_used(state["messages"]) >= WRAP_UP_AFTER
+            or rounds_used(state["messages"], LOOKUPS) >= MAX_LOOKUP_ROUNDS
+        ):
             prompt += WRAP_UP_PROMPT
         messages = [SystemMessage(prompt), *state["messages"]]
 
@@ -436,9 +457,14 @@ def last_question(messages: list[BaseMessage]) -> int:
     return max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
 
 
-def rounds_used(messages: list[BaseMessage]) -> int:
+def rounds_used(messages: list[BaseMessage], names: set[str] | None = None) -> int:
+    """Rounds of tool calls since the question, or of calls to these tools."""
+
     turn = messages[last_question(messages):]
-    return sum(1 for m in turn if isinstance(m, AIMessage) and m.tool_calls)
+    return sum(
+        1 for m in turn
+        if isinstance(m, AIMessage) and any(names is None or call["name"] in names for call in m.tool_calls)
+    )
 
 
 def needs_statement(messages: list[BaseMessage]) -> bool:

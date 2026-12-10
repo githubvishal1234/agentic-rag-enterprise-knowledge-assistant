@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS queries (
     output_tokens INTEGER, tools TEXT, citations INTEGER, error TEXT
 );
 CREATE INDEX IF NOT EXISTS queries_at ON queries (at);
+CREATE TABLE IF NOT EXISTS conversations (
+    thread_id TEXT PRIMARY KEY, owner TEXT, at REAL
+);
 CREATE TABLE IF NOT EXISTS feedback (
     answer_id TEXT PRIMARY KEY, at REAL, rating TEXT, comment TEXT
 );
@@ -77,6 +80,21 @@ class ActivityLog:
 
     def query(self, *, tools: list[str], **values) -> None:
         self._insert("queries", at=time.time(), tools=json.dumps(tools), **values)
+
+    def claim(self, thread_id: str, owner: str) -> str:
+        """Make a conversation this owner's unless it has one; returns its owner."""
+
+        with closing(self._connect()) as db, db:
+            db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, ?)", (thread_id, owner, time.time()))
+        return self.owner(thread_id)
+
+    def owner(self, thread_id: str) -> str | None:
+        rows = self._all("SELECT owner FROM conversations WHERE thread_id = ?", thread_id)
+        return rows[0]["owner"] if rows else None
+
+    def thread_of(self, answer_id: str) -> str | None:
+        rows = self._all("SELECT thread_id FROM queries WHERE answer_id = ?", answer_id)
+        return rows[0]["thread_id"] if rows else None
 
     def rate(self, answer_id: str, rating: str | None, comment: str | None) -> bool:
         """Save, change or (rating None) withdraw feedback. False if that

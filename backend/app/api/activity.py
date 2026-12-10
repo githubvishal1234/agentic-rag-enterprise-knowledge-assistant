@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core import auth
-from app.core.auth import require_admin, require_user
+from app.core.auth import auth_required, require_admin, require_user
+from app.core.security import owner
 from app.rag import llm
 
 router = APIRouter()
@@ -22,7 +23,12 @@ class Feedback(BaseModel):
 
 @router.put("/feedback", dependencies=[Depends(require_user)])
 def feedback(body: Feedback, request: Request):
-    if not request.app.state.activity.rate(body.answer_id, body.rating, body.comment or None):
+    log = request.app.state.activity
+    thread_id = log.thread_of(body.answer_id)
+    # Only whoever asked can rate the answer.
+    if auth_required() and thread_id and log.owner(thread_id) not in (None, owner(request)):
+        raise HTTPException(404, "That answer isn't in the log")
+    if not log.rate(body.answer_id, body.rating, body.comment or None):
         raise HTTPException(404, "That answer isn't in the log")
     return {"answer_id": body.answer_id, "rating": body.rating}
 

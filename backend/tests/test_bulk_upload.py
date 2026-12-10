@@ -7,6 +7,7 @@ import zipfile
 import pytest
 
 from app import main
+from app.api import documents
 from app.services import ingest_queue
 
 
@@ -124,7 +125,7 @@ def test_limits(client, monkeypatch):
     assert job["counts"]["failed"] == 4  # bomb.zip's file failed too
     assert client.get("/documents").json() == []
 
-    too_many = [("files", (f"{n}.txt", b"x")) for n in range(main.MAX_FILES_PER_REQUEST + 1)]
+    too_many = [("files", (f"{n}.txt", b"x")) for n in range(documents.MAX_FILES_PER_REQUEST + 1)]
     assert client.post("/ingest/batch", files=too_many).status_code == 413
 
 
@@ -149,7 +150,7 @@ def test_questions_are_answered_while_files_are_read(client, monkeypatch):
 
 
 def test_jobs_need_an_admin(client, monkeypatch):
-    monkeypatch.setenv("POLICY_DESK_PASSWORD", "employee-pass")
+    monkeypatch.setenv("ASSISTANT_PASSWORD", "employee-pass")
     assert client.post("/ingest/batch", files=text_files(1)).status_code == 401
     client.post("/login", json={"password": "employee-pass"})
     assert client.post("/ingest/batch", files=text_files(1)).status_code == 403

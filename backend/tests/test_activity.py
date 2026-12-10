@@ -57,7 +57,7 @@ def test_failures_are_logged(client, model, tmp_path, monkeypatch):  # noqa: F81
 
 
 def test_employees_see_totals_but_not_questions(client, monkeypatch):
-    monkeypatch.setenv("POLICY_DESK_PASSWORD", "employee-pass")
+    monkeypatch.setenv("ASSISTANT_PASSWORD", "employee-pass")
     monkeypatch.setenv("LLM_API_KEY", "sk-secret")
     for path in ["/stats", "/settings", "/admin/queries", "/admin/uploads"]:
         assert client.get(path).status_code == 401
