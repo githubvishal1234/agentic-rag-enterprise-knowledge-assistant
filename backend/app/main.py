@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import access, activity, branding, chat, documents
+from app.api import access, activity, branding, chat, documents, operator
 from app.core import auth
 from app.core.security import RateLimiter, RequestContext, RequestLimits, set_up_logging
 from app.core.settings import number_setting, setting
@@ -36,7 +36,7 @@ async def lifespan(app: FastAPI):
     app.state.data_dir = DATA_DIR
     app.state.platform = Platform(DATA_DIR / "platform.sqlite")
     # One embedding model, shared by every company's workspace.
-    app.state.workspaces = Workspaces(DATA_DIR / "workspaces", EmbeddingService())
+    app.state.workspaces = Workspaces(DATA_DIR / "workspaces", EmbeddingService(), app.state.platform)
     app.state.limiter = RateLimiter()
     yield
     app.state.workspaces.close_all()
@@ -68,6 +68,7 @@ app.include_router(chat.router)
 app.include_router(activity.router)
 app.include_router(access.router)
 app.include_router(branding.router)
+app.include_router(operator.router)
 
 
 @app.get("/health")

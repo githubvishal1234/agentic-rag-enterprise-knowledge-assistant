@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { request } from "./api.js";
+import { Brand } from "./components/Sidebar.jsx";
 import SignIn from "./pages/SignIn.jsx";
 import { saveThread, storeHistory } from "./storage.js";
 import Workspace from "./Workspace.jsx";
@@ -57,8 +58,29 @@ export default function App() {
     setMe({ ...me, user: null, workspace: null });
   }
 
+  if (me.workspace?.status === "suspended") {
+    return (
+      <div className="signin">
+        <div className="signin-brand">
+          <Brand name={me.product} />
+        </div>
+        <main>
+          <div className="signin-box">
+            <h1>Account suspended</h1>
+            <p className="muted">
+              {me.workspace.name}'s account is suspended, so the assistant can't be used for
+              now. Contact the service provider to restore it.
+            </p>
+            <button className="button" onClick={signOut}>Sign out</button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <Workspace
+      operator={me.operator}
       user={me.user}
       company={me.workspace?.name}
       brand={{ ...me.workspace, product: me.product }}

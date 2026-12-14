@@ -102,6 +102,22 @@ def limit_questions(request: Request, user: dict = Depends(require_member)) -> N
     if seconds:
         raise too_many(f"That's a lot of questions at once. Try again in {seconds} seconds.", seconds)
 
+    limit = request.app.state.platform.workspace(user["workspace_id"])["max_questions_month"]
+    if limit is not None:
+        from app.core.auth import workspace
+
+        if workspace(request).activity.usage_since(month_start())["questions"] >= limit:
+            raise HTTPException(
+                429, f"Your company has asked its {limit} questions for this month. Ask its owner to change the plan."
+            )
+
+
+def month_start() -> float:
+    """Midnight on the first of this month, server time."""
+
+    now = time.localtime()
+    return time.mktime((now.tm_year, now.tm_mon, 1, 0, 0, 0, 0, 0, -1))
+
 
 def owner(request: Request) -> str:
     """Who a conversation belongs to: the signed-in person."""

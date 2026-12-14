@@ -60,6 +60,8 @@ class IngestQueue:
         # added. Case doesn't count: on Windows and macOS Report.txt and
         # report.txt are the same file, and one would overwrite the other.
         self.claimed: set[str] = set()
+        # The plan's document limit, or None; set by the workspace.
+        self.document_limit = lambda: None
 
         shutil.rmtree(self.incoming, ignore_errors=True)
         self.worker = threading.Thread(target=self._run, name="ingest", daemon=True)
@@ -183,6 +185,15 @@ class IngestQueue:
         if exists or name.casefold() in self.claimed:
             self._finish(job, entry, "duplicate", f"{name} is already ingested", code=409)
             return None
+
+        # Checked per file as it's read, so files inside a zip count too.
+        limit = self.document_limit()
+        if limit is not None:
+            with self.store_lock:
+                held = len({d.metadata["source"].casefold() for d in self.store.documents} | self.claimed)
+            if held >= limit:
+                self._finish(job, entry, "failed", f"Your plan allows {limit} documents", code=403)
+                return None
 
         self.claimed.add(name.casefold())
         entry["status"] = "reading"

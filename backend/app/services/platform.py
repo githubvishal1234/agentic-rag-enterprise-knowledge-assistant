@@ -14,6 +14,8 @@ from contextlib import closing
 from pathlib import Path
 
 ROLES = ("owner", "admin", "member")
+PLAN_FIELDS = ("status", "plan", "max_users", "max_documents", "max_questions_month")
+WORKSPACE_FIELDS = "id, name, accent, " + ", ".join(PLAN_FIELDS)
 ADMIN_ROLES = ("owner", "admin")
 INVITE_DAYS = 7
 MIN_PASSWORD = 10
@@ -63,6 +65,10 @@ class Conflict(ValueError):
     """The request clashes with what exists, e.g. an email already in use."""
 
 
+class OverLimit(Exception):
+    """The company's plan doesn't allow this (more people, documents or questions)."""
+
+
 class Platform:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -107,8 +113,12 @@ class Platform:
             """)
             # Added after the first release; older files gain the column.
             columns = {row["name"] for row in db.execute("PRAGMA table_info(workspaces)")}
-            if "accent" not in columns:
-                db.execute("ALTER TABLE workspaces ADD COLUMN accent TEXT")
+            for column, kind in [
+                ("accent", "TEXT"), ("status", "TEXT NOT NULL DEFAULT 'active'"), ("plan", "TEXT"),
+                ("max_users", "INTEGER"), ("max_documents", "INTEGER"), ("max_questions_month", "INTEGER"),
+            ]:
+                if column not in columns:
+                    db.execute(f"ALTER TABLE workspaces ADD COLUMN {column} {kind}")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=30)
@@ -131,7 +141,28 @@ class Platform:
         return self._one("SELECT 1 AS found FROM workspaces LIMIT 1") is not None
 
     def workspace(self, workspace_id: str) -> dict | None:
-        return self._one("SELECT id, name, accent FROM workspaces WHERE id = ?", workspace_id)
+        return self._one(f"SELECT {WORKSPACE_FIELDS} FROM workspaces WHERE id = ?", workspace_id)
+
+    def workspaces(self) -> list[dict]:
+        """Every company, with its number of people, for the operator."""
+
+        return self._all(
+            f"SELECT {', '.join('w.' + f for f in WORKSPACE_FIELDS.split(', '))}, w.created, "
+            "(SELECT COUNT(*) FROM users u WHERE u.workspace_id = w.id) AS users "
+            "FROM workspaces w ORDER BY w.created"
+        )
+
+    def set_plan(self, workspace_id: str, **changes) -> None:
+        """Operator changes: status, plan name and limits (None = no limit)."""
+
+        unknown = set(changes) - set(PLAN_FIELDS)
+        if unknown:
+            raise ValueError(f"Unknown fields: {', '.join(sorted(unknown))}")
+        if changes.get("status", "active") not in ("active", "suspended"):
+            raise ValueError("Status is active or suspended")
+        with closing(self._connect()) as db, db:
+            for field, value in changes.items():
+                db.execute(f"UPDATE workspaces SET {field} = ? WHERE id = ?", (value, workspace_id))
 
     def update_workspace(self, workspace_id: str, name: str | None = None, accent: str | None = None) -> None:
         with closing(self._connect()) as db, db:
@@ -141,8 +172,11 @@ class Platform:
                 # An empty string goes back to the default colour.
                 db.execute("UPDATE workspaces SET accent = ? WHERE id = ?", (accent or None, workspace_id))
 
-    def create_workspace(self, company: str, name: str, email: str, password: str) -> dict:
-        """A new company with its first person as owner. Returns that user."""
+    def create_workspace(
+        self, company: str, name: str, email: str, password: str, limits: dict | None = None
+    ) -> dict:
+        """A new company with its first person as owner, and optional plan
+        limits. Returns that user."""
 
         email = clean_email(email)
         check_password(password)
@@ -150,6 +184,9 @@ class Platform:
         try:
             with closing(self._connect()) as db, db:
                 db.execute("INSERT INTO workspaces (id, name, created) VALUES (?, ?, ?)", (workspace_id, company, now))
+                for field, value in (limits or {}).items():
+                    if field in PLAN_FIELDS[2:]:
+                        db.execute(f"UPDATE workspaces SET {field} = ? WHERE id = ?", (value, workspace_id))
                 user_id = self._insert_user(db, workspace_id, email, name, "owner", password)
         except sqlite3.IntegrityError:
             raise Conflict("That email already has an account. Sign in instead.")
@@ -175,6 +212,11 @@ class Platform:
         if not password_matches(password, row["password_hash"] if row else UNKNOWN) or not row:
             return None
         return self.user(row["id"])
+
+    def check_room_for_people(self, workspace_id: str) -> None:
+        limit = self.workspace(workspace_id)["max_users"]
+        if limit is not None and len(self.users(workspace_id)) >= limit:
+            raise OverLimit(f"Your company's plan allows {limit} people. Ask its owner to change the plan.")
 
     def users(self, workspace_id: str) -> list[dict]:
         return self._all(
@@ -253,6 +295,7 @@ class Platform:
         invite = self.open_invite(token)
         if invite is None:
             raise LookupError("This invitation has expired or been used. Ask for a new one.")
+        self.check_room_for_people(invite["workspace_id"])
         try:
             with closing(self._connect()) as db, db:
                 user_id = self._insert_user(db, invite["workspace_id"], email, name, invite["role"], password)

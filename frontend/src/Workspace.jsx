@@ -8,12 +8,13 @@ import Dashboard from "./pages/Dashboard.jsx";
 import Documents from "./pages/Documents.jsx";
 import Settings from "./pages/Settings.jsx";
 import Team from "./pages/Team.jsx";
+import Operator from "./pages/Operator.jsx";
 import { loadHistory, savedThread, saveThread, storeHistory } from "./storage.js";
 import { inRequests, problemWith } from "./uploads.js";
 import { isAdmin } from "./roles.js";
 
 // Hash routes: the API already owns paths like /documents.
-const PAGES = ["documents", "dashboard", "team", "admin", "settings"];
+const PAGES = ["documents", "dashboard", "team", "admin", "operator", "settings"];
 const pageFromHash = () => PAGES.find((name) => window.location.hash === `#/${name}`) ?? "assistant";
 
 function usePage() {
@@ -30,10 +31,11 @@ function usePage() {
 
 // State that outlives a page switch lives here: an answer keeps streaming and
 // uploads keep going while the other page is open.
-export default function Workspace({ user, company, brand, onBrandChange, onSignOut, onExpired }) {
+export default function Workspace({ user, company, brand, operator, onBrandChange, onSignOut, onExpired }) {
   const admin = isAdmin(user.role);
   const requested = usePage();
-  const page = ["admin", "team"].includes(requested) && !admin ? "assistant" : requested;
+  const allowed = (name) => (name === "operator" ? operator : !["admin", "team"].includes(name) || admin);
+  const page = allowed(requested) ? requested : "assistant";
   // undefined while loading, null when the server can't be reached.
   const [health, setHealth] = useState(undefined);
   // undefined while loading, null when the list couldn't be loaded.
@@ -255,6 +257,7 @@ export default function Workspace({ user, company, brand, onBrandChange, onSignO
         user={user}
         company={company}
         brand={brand}
+        operator={operator}
         documentCount={documents?.length}
         history={history}
         currentThread={threadId}
@@ -287,6 +290,8 @@ export default function Workspace({ user, company, brand, onBrandChange, onSignO
         <Dashboard onExpired={onExpired} />
       ) : page === "admin" ? (
         <Admin onExpired={onExpired} />
+      ) : page === "operator" ? (
+        <Operator me={{ workspaceId: brand?.id }} onExpired={onExpired} />
       ) : page === "team" ? (
         <Team me={user} onExpired={onExpired} />
       ) : page === "settings" ? (

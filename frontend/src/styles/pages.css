@@ -1038,3 +1038,41 @@ td .danger {
   outline: 2px solid var(--action);
   outline-offset: 2px;
 }
+
+/* Operator */
+
+.plan-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+  margin-top: var(--space-3);
+}
+
+.plan-form label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.plan-form label span {
+  font-weight: 600;
+}
+
+.plan-form input {
+  width: 150px;
+}
+
+.plan-form .team-actions {
+  width: 100%;
+}
+
+.signin-box {
+  display: grid;
+  gap: var(--space-3);
+  width: min(100%, 340px);
+}
+
+.signin-box .muted {
+  margin: 0 0 var(--space-3);
+}
