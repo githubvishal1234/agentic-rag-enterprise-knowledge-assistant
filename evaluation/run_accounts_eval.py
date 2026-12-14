@@ -80,6 +80,8 @@ def run() -> None:
                     "id": case["id"], "pass": all(graded.values()), **graded,
                     "answer": result["answer"], "cited": sorted({c["source"] for c in result["citations"]}),
                     "tools": [call["name"] for call in result["tool_calls"]],
+                    # Amounts the app warned about (none expected: these answers are checked).
+                    "unchecked_figures": result["unchecked_figures"],
                     "tokens": sum(v or 0 for v in turn_usage(messages).values()),
                     "seconds": round(time.monotonic() - started, 1),
                 })
