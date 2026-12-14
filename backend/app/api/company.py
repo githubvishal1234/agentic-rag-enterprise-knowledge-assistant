@@ -10,7 +10,7 @@ import zipfile
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from app.agents.rag_agent import conversation_turns
@@ -124,3 +124,24 @@ def delete_company(body: Confirm, request: Request):
 def erase(request: Request, workspace_id: str) -> None:
     request.app.state.workspaces.delete(workspace_id)
     request.app.state.platform.delete_workspace(workspace_id)
+
+
+class Retention(BaseModel):
+    # None keeps conversations; otherwise they're deleted after this many days.
+    days: int | None = Field(default=None, ge=1, le=3650)
+
+
+@router.put("/account/retention")
+def set_retention(body: Retention, request: Request):
+    """How long conversations and the question log are kept. Admins only."""
+
+    from app.core.auth import is_admin
+
+    user = require_member(request)
+    if not is_admin(user["role"]):
+        raise HTTPException(403, "Only admins can do this")
+    request.app.state.platform.set_retention(user["workspace_id"], body.days)
+    state = workspace(request)
+    deleted = state.purge(body.days) if body.days else 0
+    note(request, f"Set conversations to be deleted after {body.days} days" if body.days else "Set conversations to be kept")
+    return {"days": body.days, "deleted": deleted}

@@ -88,6 +88,22 @@ class ActivityLog:
         )[0]
         return {"questions": row["questions"], "tokens": row["tokens"] or 0, "last_question": row["last"]}
 
+    def stale_threads(self, before: float) -> list[str]:
+        """Conversations whose last question (or start) is older than `before`."""
+
+        return [row["thread_id"] for row in self._all(
+            "SELECT thread_id FROM conversations c WHERE COALESCE("
+            "(SELECT MAX(at) FROM queries q WHERE q.thread_id = c.thread_id), c.at) < ?", before,
+        )]
+
+    def forget(self, thread_ids: list[str], before: float) -> None:
+        """Remove these conversations, and questions and ratings older than `before`."""
+
+        with closing(self._connect()) as db, db:
+            db.executemany("DELETE FROM conversations WHERE thread_id = ?", [(t,) for t in thread_ids])
+            db.execute("DELETE FROM feedback WHERE answer_id IN (SELECT answer_id FROM queries WHERE at < ?)", (before,))
+            db.execute("DELETE FROM queries WHERE at < ?", (before,))
+
     def change(self, actor: str, action: str) -> None:
         self._insert("changes", at=time.time(), actor=actor, action=action)
 

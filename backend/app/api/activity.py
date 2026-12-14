@@ -72,6 +72,7 @@ def settings(request: Request):
     return {
         "role": user["role"],
         "workspace": request.app.state.platform.workspace(user["workspace_id"])["name"],
+        "retention_days": request.app.state.platform.workspace(user["workspace_id"])["retention_days"],
         "provider": llm.provider(),
         "model": llm.model_name(),
         "llm_configured": llm.has_credentials(),
