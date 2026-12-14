@@ -23,8 +23,10 @@ Work these out before setting prices:
 | Business | Larger companies | More people and documents, groups and access rules, priority support | [per user per month, annual] |
 | Own server | Clients who need data on their own servers | Installation with Docker on their server, updates | [setup fee + annual licence] |
 
-Charge for questions beyond the included amount, or set a per-person question
-limit with `ASSISTANT_QUESTIONS_PER_MINUTE` and the plan's terms.
+Set each company's plan name and limits (people, documents, questions a
+month) on the Operator page; the service enforces them. It shows each
+company's questions and AI tokens this month, which is what you invoice from.
+Suspend a company that doesn't pay; delete its data when the contract ends.
 
 ## Terms to cover (outline)
 
@@ -43,8 +45,9 @@ limit with `ASSISTANT_QUESTIONS_PER_MINUTE` and the plan's terms.
    often backups run.
 6. **Their responsibilities.** Who they invite, what they upload, and setting
    who can read sensitive documents.
-7. **Ending the contract.** How they get their documents back and how soon
-   you delete their data afterwards, e.g. within [30] days.
+7. **Ending the contract.** Owners can download everything as a zip
+   (*Settings*); say how soon you delete their data afterwards, e.g. within
+   [30] days (*Operator* page or the owner's own *Delete the company*).
 8. **Payment.** Billing period, notice, price changes.
 9. **Liability.** A limit, e.g. fees paid in the last [12] months.
 10. **Data protection law.** A data processing agreement where needed (for
