@@ -216,7 +216,19 @@ whenever the server restarts. Behind HTTPS, also set `ASSISTANT_HTTPS_ONLY=1`.
 - A conversation belongs to the person who started it. Admins can see the
   questions asked in their company on the Admin page.
 - Each person can ask 20 questions a minute (`ASSISTANT_QUESTIONS_PER_MINUTE`).
-- No emails are sent: admins copy invitation and reset links and send them.
+- Email is optional. Without it, admins copy invitation and reset links and
+  send them. With `ASSISTANT_SMTP_HOST`, `ASSISTANT_SMTP_FROM` and
+  `ASSISTANT_PUBLIC_URL` set (see `.env.example`), invitations can be emailed,
+  reset links go to the person's inbox, and *Forgot your password?* appears
+  on the sign-in page.
+- **History of changes.** Admins see who changed what (people, roles, groups,
+  who can read a document, uploads, branding, plan changes, sign-ins) on the
+  *Changes* tab of the Admin page.
+- **Keeping conversations.** Admins choose in *Settings* how long
+  conversations and the question log are kept; older ones are deleted daily.
+- **Figures in answers.** An amount in an answer that matches nothing the
+  assistant looked up is listed under the answer with a warning. It can't
+  catch a real figure put on the wrong row.
 
 Behind a reverse proxy, start uvicorn with `--proxy-headers` and
 `--forwarded-allow-ips` set to the proxy's address; otherwise everyone seems to
