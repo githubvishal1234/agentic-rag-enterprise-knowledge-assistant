@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.audit import note, record
 from app.core.settings import setting
+from app.services import mailer
 from app.services.platform import ADMIN_ROLES, PLAN_FIELDS, Conflict, OverLimit
 from app.services.workspace import import_single_company_data
 
@@ -217,7 +218,10 @@ def me(request: Request):
 
     user = current_user(request)
     if user is None:
-        return {"user": None, "workspace": None, "signup_open": signup_open(request), "product": product_name()}
+        return {
+            "user": None, "workspace": None, "signup_open": signup_open(request), "product": product_name(),
+            "email_enabled": mailer.enabled(),
+        }
     brand = branding(request, user["workspace_id"])
     plan = request.app.state.platform.workspace(user["workspace_id"])
     return {
@@ -227,6 +231,7 @@ def me(request: Request):
             **{field: plan[field] for field in PLAN_FIELDS},
         },
         "operator": is_operator(user),
+        "email_enabled": mailer.enabled(),
         "signup_open": signup_open(request),
         "product": product_name(),
     }
@@ -268,7 +273,46 @@ def create_reset(user_id: str, request: Request, role: str = Depends(require_adm
         raise HTTPException(403, "Only an owner can do this")
     token = request.app.state.platform.create_reset(other["id"])
     note(request, f"Created a password reset link for {other['email']}")
-    return {"path": f"/#/reset/{token}", "hours": 24}
+    emailed = email_reset(request, other, token)
+    return {"path": f"/#/reset/{token}", "hours": 24, "emailed": emailed}
+
+
+def email_reset(request: Request, user: dict, token: str) -> bool:
+    from app.api.branding import product_name
+
+    return mailer.send(user["email"], f"Set a new password for {product_name()}", (
+        f"Hello {user['name']},\n\n"
+        f"Open this link within 24 hours to set a new password for {product_name()}:\n\n"
+        f"{mailer.public_url()}/#/reset/{token}\n\n"
+        "The link works once. If you didn't ask for this, you can ignore this email.\n"
+    ))
+
+
+class Forgot(BaseModel):
+    email: Text
+
+
+@router.post("/forgot")
+def forgot_password(body: Forgot, request: Request):
+    """Email a reset link to whoever has this address. The reply is the same
+    whether or not they do, so it can't be used to find out who has an
+    account."""
+
+    from app.core.security import client_address, too_many
+
+    if not mailer.enabled():
+        raise HTTPException(404, "Ask your company's admin for a password reset link")
+    limiter = request.app.state.limiter
+    for key in (f"forgot:{client_address(request)}", f"forgot-email:{body.email.strip().lower()}"):
+        if seconds := limiter.take(key, 5, 15 * 60):
+            raise too_many("Too many requests. Try again later.", seconds)
+
+    row = request.app.state.platform._one("SELECT id FROM users WHERE email = ?", body.email.strip().lower())
+    if row:
+        user = request.app.state.platform.user(row["id"])
+        if email_reset(request, user, request.app.state.platform.create_reset(user["id"])):
+            record(request, user["workspace_id"], user["email"], "Asked for a password reset email")
+    return {"message": "If that email has an account, a link to set a new password is on its way."}
 
 
 @router.get("/reset/{token}")
@@ -296,6 +340,8 @@ def use_reset(token: str, body: NewPassword, request: Request):
 
 class NewInvite(BaseModel):
     role: Literal["admin", "member"] = "member"
+    # If given (and email is set up), the link is emailed there too.
+    email: str | None = Field(default=None, max_length=254)
 
 
 @router.post("/team/invites")
@@ -309,7 +355,23 @@ def create_invite(body: NewInvite, request: Request, role: str = Depends(require
         raise HTTPException(403, str(error))
     invite, token = request.app.state.platform.invite(user["workspace_id"], body.role, user["id"])
     note(request, f"Created an invitation to join as {'an admin' if body.role == 'admin' else 'a member'}")
-    return {**invite, "token": token, "path": f"/#/invite/{token}"}
+    emailed = False
+    if body.email and body.email.strip():
+        from app.api.branding import product_name
+        from app.services.platform import clean_email
+
+        try:
+            to = clean_email(body.email)
+        except ValueError as error:
+            refuse(error)
+        company = request.app.state.platform.workspace(user["workspace_id"])["name"]
+        emailed = mailer.send(to, f"{user['name']} invited you to {company} on {product_name()}", (
+            f"Hello,\n\n{user['name']} invited you to join {company} on {product_name()}, "
+            f"to ask questions of the company's documents.\n\n"
+            f"Open this link within 7 days to create your account:\n\n"
+            f"{mailer.public_url()}/#/invite/{token}\n\nThe link works once.\n"
+        ))
+    return {**invite, "token": token, "path": f"/#/invite/{token}", "emailed": emailed}
 
 
 @router.delete("/team/invites/{invite_id}", dependencies=[Depends(require_admin)])

@@ -14,11 +14,12 @@ const json = (method, body) => ({
 });
 
 // People in the company, invitations, and roles. Admins and owners only.
-export default function Team({ me, onExpired }) {
+export default function Team({ me, emailEnabled, onExpired }) {
   const { data, error, reload } = useLoaded("/team", onExpired);
   const [problem, setProblem] = useState(null);
   const [link, setLink] = useState(null);
   const [inviteRole, setInviteRole] = useState("member");
+  const [inviteEmail, setInviteEmail] = useState("");
   const [copied, setCopied] = useState(false);
 
   async function act(path, options) {
@@ -35,9 +36,13 @@ export default function Team({ me, onExpired }) {
   }
 
   async function invite() {
-    const created = await act("/team/invites", json("POST", { role: inviteRole }));
+    const created = await act("/team/invites", json("POST", { role: inviteRole, email: inviteEmail || null }));
     if (created) {
-      setLink({ url: `${window.location.origin}${created.path}`, kind: "invite" });
+      setLink({
+        url: `${window.location.origin}${created.path}`, kind: "invite",
+        emailedTo: created.emailed ? inviteEmail : null,
+      });
+      setInviteEmail("");
       setCopied(false);
     }
   }
@@ -45,7 +50,10 @@ export default function Team({ me, onExpired }) {
   async function reset(person) {
     const created = await act(`/team/users/${person.id}/reset`, json("POST"));
     if (created) {
-      setLink({ url: `${window.location.origin}${created.path}`, kind: "reset", name: person.name });
+      setLink({
+        url: `${window.location.origin}${created.path}`, kind: "reset", name: person.name,
+        emailedTo: created.emailed ? person.email : null,
+      });
       setCopied(false);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -84,11 +92,19 @@ export default function Team({ me, onExpired }) {
                 <option value="admin">Admin</option>
               </select>
             </label>
+            {emailEnabled && (
+              <label>
+                <span>Email it to (optional)</span>
+                <input type="email" value={inviteEmail} placeholder="name@company.com"
+                  onChange={(event) => setInviteEmail(event.target.value)} />
+              </label>
+            )}
             <button className="button primary" onClick={invite}>Create invite link</button>
           </div>
           {link && (
             <div className="invite-link">
               <p className="muted" role="status">
+                {link.emailedTo && <strong>Emailed to {link.emailedTo}. </strong>}
                 {link.kind === "invite"
                   ? "Send this link to the person you're inviting. It works once, for 7 days, and isn't shown again."
                   : `Send this link to ${link.name} to set a new password. It works once, for 24 hours, and isn't shown again.`}

@@ -118,6 +118,14 @@ function Answer({ result, onCite }) {
               ))}.
             </p>
           )}
+          {result.unchecked_figures?.length > 0 && (
+            <p className="unsourced">
+              {result.unchecked_figures.length === 1 ? "This figure wasn't" : "These figures weren't"} found
+              in anything the assistant looked up: <strong>{result.unchecked_figures.join(", ")}</strong>.
+              It may have worked {result.unchecked_figures.length === 1 ? "it" : "them"} out itself or made a
+              mistake, so check before you rely on {result.unchecked_figures.length === 1 ? "it" : "them"}.
+            </p>
+          )}
           {result.workings?.length > 0 && <Workings workings={result.workings} />}
           <div className="answer-actions">
             <CopyButton result={result} />
