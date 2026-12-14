@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from app.agents.rag_agent import conversation_turns
+from app.core.audit import note
 from app.core.auth import is_operator, require_member, workspace
 
 router = APIRouter()
@@ -73,6 +74,12 @@ def export_zip(request: Request, workspace_id: str) -> str:
         archive.writestr("company.json", json.dumps(company, indent=1, ensure_ascii=False))
         archive.writestr("conversations.json", json.dumps(conversations, indent=1, ensure_ascii=False))
         archive.writestr("questions.csv", questions.getvalue())
+        history = io.StringIO()
+        writer = csv.writer(history)
+        writer.writerow(["time", "who", "change"])
+        for change in reversed(state.activity.changes(limit=1_000_000)):
+            writer.writerow([time.strftime("%Y-%m-%d %H:%M", time.localtime(change["at"])), change["actor"], change["action"]])
+        archive.writestr("changes.csv", history.getvalue())
         documents = state.data_dir / "documents"
         if documents.exists():
             for file in sorted(documents.iterdir()):
@@ -86,6 +93,7 @@ def export(request: Request):
     """Everything the company has stored, as one zip. Owners only."""
 
     user = require_owner(request)
+    note(request, "Downloaded all the company's data")
     path = export_zip(request, user["workspace_id"])
     return FileResponse(
         path, media_type="application/zip", filename="company-export.zip",

@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.audit import note, record
 from app.core.settings import setting
 from app.services.platform import ADMIN_ROLES, PLAN_FIELDS, Conflict, OverLimit
 from app.services.workspace import import_single_company_data
@@ -173,6 +174,7 @@ def signup(body: Signup, request: Request):
         )
         if copied:
             logger.info("Imported existing data into the first workspace: %s", copied)
+    record(request, user["workspace_id"], user["email"], f"Created the company account {body.company}")
     return start_session(request, user)
 
 
@@ -199,6 +201,7 @@ def login(body: Login, request: Request):
         time.sleep(1)
         raise HTTPException(401, "That email or password isn't right")
 
+    record(request, user["workspace_id"], user["email"], "Signed in")
     return start_session(request, user)
 
 
@@ -243,6 +246,7 @@ def change_password(body: PasswordChange, request: Request):
         refuse(error)
     # Every other session ends; this one carries on.
     start_session(request, request.app.state.platform.user(user["id"]))
+    note(request, "Changed their password")
     return {"changed": True}
 
 
@@ -263,6 +267,7 @@ def create_reset(user_id: str, request: Request, role: str = Depends(require_adm
     if other["role"] == "owner" and role != "owner":
         raise HTTPException(403, "Only an owner can do this")
     token = request.app.state.platform.create_reset(other["id"])
+    note(request, f"Created a password reset link for {other['email']}")
     return {"path": f"/#/reset/{token}", "hours": 24}
 
 
@@ -282,6 +287,7 @@ def use_reset(token: str, body: NewPassword, request: Request):
         raise HTTPException(404, str(error))
     except ValueError as error:
         refuse(error)
+    record(request, user["workspace_id"], user["email"], "Set a new password with a reset link")
     return start_session(request, user)
 
 
@@ -302,6 +308,7 @@ def create_invite(body: NewInvite, request: Request, role: str = Depends(require
     except OverLimit as error:
         raise HTTPException(403, str(error))
     invite, token = request.app.state.platform.invite(user["workspace_id"], body.role, user["id"])
+    note(request, f"Created an invitation to join as {'an admin' if body.role == 'admin' else 'a member'}")
     return {**invite, "token": token, "path": f"/#/invite/{token}"}
 
 
@@ -309,6 +316,7 @@ def create_invite(body: NewInvite, request: Request, role: str = Depends(require
 def revoke_invite(invite_id: str, request: Request):
     if not request.app.state.platform.revoke_invite(require_member(request)["workspace_id"], invite_id):
         raise HTTPException(404, "No such invitation")
+    note(request, "Withdrew an invitation")
     return {"revoked": invite_id}
 
 
@@ -332,6 +340,7 @@ def accept_invite(token: str, body: Accept, request: Request):
         raise HTTPException(403, str(error))
     except ValueError as error:
         refuse(error)
+    record(request, user["workspace_id"], user["email"], f"Joined as {'an admin' if user['role'] == 'admin' else 'a member'}")
     return start_session(request, user)
 
 
@@ -372,6 +381,8 @@ def change_role(user_id: str, body: RoleChange, request: Request, role: str = De
     if body.role != "owner":
         keep_an_owner(request, other)
     request.app.state.platform.set_role(user_id, body.role)
+    if body.role != other["role"]:
+        note(request, f"Changed {other['email']} from {other['role']} to {body.role}")
     return colleague(request, user_id)
 
 
@@ -382,4 +393,5 @@ def remove_user(user_id: str, request: Request, role: str = Depends(require_admi
         raise HTTPException(403, "Only an owner can do this")
     keep_an_owner(request, other)
     request.app.state.platform.remove_user(user_id)
+    note(request, f"Removed {other['email']}")
     return {"removed": user_id}

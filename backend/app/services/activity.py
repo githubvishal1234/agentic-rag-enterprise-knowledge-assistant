@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE TABLE IF NOT EXISTS feedback (
     answer_id TEXT PRIMARY KEY, at REAL, rating TEXT, comment TEXT
 );
+-- Who changed what: people, access, documents, branding, plan.
+CREATE TABLE IF NOT EXISTS changes (
+    id INTEGER PRIMARY KEY, at REAL, actor TEXT, action TEXT
+);
 """
 
 DECLINED = re.compile(
@@ -83,6 +87,12 @@ class ActivityLog:
             "MAX(at) AS last FROM queries WHERE at >= ?", since,
         )[0]
         return {"questions": row["questions"], "tokens": row["tokens"] or 0, "last_question": row["last"]}
+
+    def change(self, actor: str, action: str) -> None:
+        self._insert("changes", at=time.time(), actor=actor, action=action)
+
+    def changes(self, limit: int = 200) -> list[dict]:
+        return self._all("SELECT at, actor, action FROM changes ORDER BY id DESC LIMIT ?", limit)
 
     def upload(self, **values) -> None:
         self._insert("uploads", at=time.time(), **values)

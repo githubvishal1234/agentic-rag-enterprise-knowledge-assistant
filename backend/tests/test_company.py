@@ -34,7 +34,10 @@ def test_export(client, model):  # noqa: F811
     response = client.get("/account/export")
     assert response.headers["content-type"] == "application/zip"
     archive = zipfile.ZipFile(io.BytesIO(response.content))
-    assert sorted(archive.namelist()) == ["company.json", "conversations.json", "documents/policy.txt", "questions.csv"]
+    assert sorted(archive.namelist()) == [
+        "changes.csv", "company.json", "conversations.json", "documents/policy.txt", "questions.csv",
+    ]
+    assert "Created the group HR" in archive.read("changes.csv").decode()
     assert archive.read("documents/policy.txt") == b"Leave is 22 days."
 
     company = json.loads(archive.read("company.json"))

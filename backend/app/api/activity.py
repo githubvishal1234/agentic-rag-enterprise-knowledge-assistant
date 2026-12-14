@@ -53,6 +53,12 @@ def queries(request: Request):
     return workspace(request).activity.recent_queries()
 
 
+@router.get("/admin/changes", dependencies=[Depends(require_admin)])
+def changes(request: Request):
+    """Who changed what in the company, newest first."""
+    return workspace(request).activity.changes()
+
+
 @router.get("/admin/uploads", dependencies=[Depends(require_admin)])
 def uploads(request: Request):
     return workspace(request).activity.recent_uploads()

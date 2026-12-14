@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.audit import note
 from app.core.auth import require_admin, require_member
 from app.core.settings import setting
 
@@ -70,6 +71,7 @@ def set_branding(body: Brand, request: Request):
     if body.accent and contrast_with_white(body.accent) < 4.5:
         raise HTTPException(400, "That colour is too light for white text on buttons. Choose a darker one.")
     request.app.state.platform.update_workspace(workspace_id, body.company, body.accent)
+    note(request, "Changed the company's name or colour")
     return branding(request, workspace_id)
 
 
@@ -93,10 +95,12 @@ def set_logo(file: UploadFile, request: Request):
     path = logo_path(request, require_member(request)["workspace_id"])
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
+    note(request, "Changed the logo")
     return {"has_logo": True}
 
 
 @router.delete("/branding/logo", dependencies=[Depends(require_admin)])
 def remove_logo(request: Request):
     logo_path(request, require_member(request)["workspace_id"]).unlink(missing_ok=True)
+    note(request, "Removed the logo")
     return {"has_logo": False}

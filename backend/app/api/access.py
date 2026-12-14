@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.audit import note
 from app.core.auth import refuse, require_admin, require_member, workspace
 
 router = APIRouter(dependencies=[Depends(require_admin)])
@@ -41,28 +42,33 @@ def groups(request: Request):
 @router.post("/groups")
 def create_group(body: NewGroup, request: Request):
     try:
-        return request.app.state.platform.create_group(company(request), body.name)
+        group = request.app.state.platform.create_group(company(request), body.name)
     except ValueError as error:
         refuse(error)
+    note(request, f"Created the group {group['name']}")
+    return group
 
 
 @router.delete("/groups/{group_id}")
 def delete_group(group_id: str, request: Request):
-    own_group(request, group_id)
+    group = own_group(request, group_id)
     try:
         request.app.state.platform.delete_group(company(request), group_id)
     except ValueError as error:
         refuse(error)
+    note(request, f"Deleted the group {group['name']}")
     return {"deleted": group_id}
 
 
 @router.put("/groups/{group_id}/members")
 def set_members(group_id: str, body: Members, request: Request):
-    own_group(request, group_id)
+    group = own_group(request, group_id)
     try:
         request.app.state.platform.set_group_members(company(request), group_id, body.user_ids)
     except ValueError as error:
         refuse(error)
+    emails = sorted(u["email"] for u in request.app.state.platform.users(company(request)) if u["id"] in body.user_ids)
+    note(request, f"Set the members of {group['name']}: {', '.join(emails) or 'nobody'}")
     return {"id": group_id, "members": sorted(set(body.user_ids))}
 
 
@@ -79,4 +85,6 @@ def set_access(source: str, body: Access, request: Request):
         request.app.state.platform.set_document_groups(company(request), source, body.group_ids)
     except ValueError as error:
         refuse(error)
+    names = sorted(g["name"] for g in request.app.state.platform.groups(company(request)) if g["id"] in body.group_ids)
+    note(request, f"Limited {source} to {', '.join(names)}" if names else f"Opened {source} to everyone")
     return {"source": source, "groups": sorted(set(body.group_ids))}
