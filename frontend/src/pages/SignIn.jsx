@@ -1,29 +1,72 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { request } from "../api.js";
 import { Brand } from "../components/Sidebar.jsx";
 
-export default function SignIn({ onSignedIn }) {
-  const [password, setPassword] = useState("");
+// Sign in, create a company account, or accept an invitation (#/invite/<token>).
+export default function SignIn({ signupOpen, inviteToken, onSignedIn }) {
+  const [mode, setMode] = useState(inviteToken ? "invite" : "signin");
+  // For an invitation: { workspace, role }, or an error.
+  const [invite, setInvite] = useState(null);
+  const [fields, setFields] = useState({ company: "", name: "", email: "", password: "" });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!inviteToken) return;
+    request(`/invites/${encodeURIComponent(inviteToken)}`)
+      .then(setInvite)
+      .catch((failure) => setInvite({ error: failure.message }));
+  }, [inviteToken]);
+
+  const set = (name) => (event) => setFields({ ...fields, [name]: event.target.value });
 
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setError(null);
 
+    const { company, name, email, password } = fields;
+    const [path, body] = {
+      signin: ["/login", { email, password }],
+      signup: ["/signup", { company, name, email, password }],
+      invite: [`/invites/${encodeURIComponent(inviteToken)}/accept`, { name, email, password }],
+    }[mode];
+
     try {
-      const { role } = await request("/login", {
+      const me = await request(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify(body),
       });
-      onSignedIn(role);
+      if (mode === "invite") window.location.hash = "#/";
+      onSignedIn(me);
     } catch (failure) {
       setError(failure.message);
       setBusy(false);
     }
   }
+
+  const field = (name, label, type = "text", autoComplete = undefined) => (
+    <>
+      <label htmlFor={name}>{label}</label>
+      <input
+        id={name}
+        type={type}
+        autoComplete={autoComplete}
+        required
+        value={fields[name]}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? "signin-error" : undefined}
+        onChange={set(name)}
+      />
+    </>
+  );
+
+  const heading = {
+    signin: "Sign in",
+    signup: "Create your company's account",
+    invite: invite?.workspace ? `Join ${invite.workspace}` : "Join your team",
+  }[mode];
 
   return (
     <div className="signin">
@@ -37,26 +80,51 @@ export default function SignIn({ onSignedIn }) {
 
       <main>
         <form onSubmit={submit}>
-          <h1>Sign in</h1>
-          <p className="muted">Use the password your administrator gave you.</p>
+          <h1>{heading}</h1>
 
-          <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            value={password}
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? "signin-error" : undefined}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          {mode === "invite" && invite?.error ? (
+            <p className="error-text" role="alert">{invite.error}</p>
+          ) : (
+            <>
+              {mode === "signup" && (
+                <p className="muted">You'll be the owner and can invite your colleagues.</p>
+              )}
+              {mode === "invite" && invite && (
+                <p className="muted">
+                  You've been invited as {invite.role === "admin" ? "an admin" : "a member"}.
+                </p>
+              )}
 
-          {error && <p id="signin-error" className="error-text" role="alert">{error}</p>}
+              {mode === "signup" && field("company", "Company name", "text", "organization")}
+              {mode !== "signin" && field("name", "Your name", "text", "name")}
+              {field("email", "Work email", "email", "email")}
+              {field("password", "Password", "password", mode === "signin" ? "current-password" : "new-password")}
+              {mode !== "signin" && <p className="muted hint">At least 10 characters.</p>}
 
-          <button className="button primary" type="submit" disabled={busy || !password}>
-            {busy ? "Signing in…" : "Sign in"}
-          </button>
+              {error && <p id="signin-error" className="error-text" role="alert">{error}</p>}
+
+              <button className="button primary" type="submit" disabled={busy}>
+                {busy ? "One moment…" : { signin: "Sign in", signup: "Create account", invite: "Join" }[mode]}
+              </button>
+            </>
+          )}
+
+          {mode === "signin" && signupOpen && (
+            <p className="muted switch">
+              New here?{" "}
+              <button type="button" className="text-button" onClick={() => { setMode("signup"); setError(null); }}>
+                Create a company account
+              </button>
+            </p>
+          )}
+          {mode === "signup" && (
+            <p className="muted switch">
+              Already have an account?{" "}
+              <button type="button" className="text-button" onClick={() => { setMode("signin"); setError(null); }}>
+                Sign in
+              </button>
+            </p>
+          )}
         </form>
       </main>
     </div>

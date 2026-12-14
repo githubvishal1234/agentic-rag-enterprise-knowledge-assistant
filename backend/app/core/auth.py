@@ -1,104 +1,289 @@
-"""Shared-password sign-in with two roles.
+"""People sign in with their own email and password, as members of one company.
 
-ASSISTANT_PASSWORD lets employees ask questions; ASSISTANT_ADMIN_PASSWORD
-also lets admins add and remove documents. With neither set, sign-in is off
-and everyone acts as admin, which suits local development.
+Roles: an owner runs the company's account, admins also manage documents and
+people, members ask questions. The person is looked up again on every
+request, so removing someone or changing their role applies at once.
+
+Sign-up creates a new company. It's open while the server has no companies
+(first-run setup) and afterwards only if ASSISTANT_SIGNUP=open.
 """
 
-import hmac
+import logging
 import secrets
 import time
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.settings import setting
+from app.services.platform import ADMIN_ROLES, Conflict
+from app.services.workspace import import_single_company_data
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def passwords() -> dict[str, str]:
-    """Role -> password from the environment, admin checked first."""
-
-    roles = {
-        "admin": setting("ADMIN_PASSWORD"),
-        "user": setting("PASSWORD"),
-    }
-    return {role: password for role, password in roles.items() if password}
+# --- Who is asking -----------------------------------------------------------
 
 
-def auth_required() -> bool:
-    return bool(passwords())
+def current_user(request: Request) -> dict | None:
+    user_id = request.session.get("user_id")
+    if not user_id:
+        return None
+    user = request.app.state.platform.user(user_id)
+    # Gone, or moved to another company since signing in: signed out.
+    if user is None or user["workspace_id"] != request.session.get("workspace_id"):
+        return None
+    return user
 
 
-def current_role(request: Request) -> str | None:
-    if not auth_required():
-        return "admin"
-
-    role = request.session.get("role")
-    return role if role in passwords() else None
+def require_member(request: Request) -> dict:
+    user = current_user(request)
+    if user is None:
+        raise HTTPException(401, "Sign in to continue")
+    return user
 
 
 def require_user(request: Request) -> str:
-    role = current_role(request)
+    """The signed-in person's role, or 401."""
 
-    if role is None:
-        raise HTTPException(401, "Sign in to continue")
+    return require_member(request)["role"]
 
-    return role
+
+def is_admin(role: str | None) -> bool:
+    return role in ADMIN_ROLES
 
 
 def require_admin(role: str = Depends(require_user)) -> str:
-    if role != "admin":
+    if not is_admin(role):
         raise HTTPException(403, "Only admins can do this")
-
     return role
 
 
-class LoginRequest(BaseModel):
-    password: str = Field(max_length=1000)
+def workspace(request: Request):
+    """The signed-in person's company workspace. Every route that reads or
+    changes documents, tables or conversations goes through this."""
+
+    return request.app.state.workspaces.get(require_member(request)["workspace_id"])
+
+
+def signup_open(request: Request) -> bool:
+    return setting("SIGNUP") == "open" or not request.app.state.platform.has_workspaces()
+
+
+# --- Signing in and out -----------------------------------------------------
+
+
+Text = Annotated[str, Field(min_length=1, max_length=200)]
+Password = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class Signup(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    company: Text
+    name: Text
+    email: Text
+    password: Password
+
+
+class Login(BaseModel):
+    email: Text
+    password: Password
+
+
+class Accept(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: Text
+    email: Text
+    password: Password
+
+
+def start_session(request: Request, user: dict) -> dict:
+    request.session.clear()
+    request.session.update(user_id=user["id"], workspace_id=user["workspace_id"], id=secrets.token_hex(8))
+    return me(request)
+
+
+def refuse(error: ValueError):
+    code = 409 if isinstance(error, Conflict) else 400
+    raise HTTPException(code, str(error))
+
+
+@router.post("/signup")
+def signup(body: Signup, request: Request):
+    """A new company account, with this person as its owner."""
+
+    platform = request.app.state.platform
+    if not signup_open(request):
+        raise HTTPException(403, "New accounts are by invitation. Ask your company's admin for one.")
+
+    first = not platform.has_workspaces()
+    try:
+        user = platform.create_workspace(body.company, body.name, body.email, body.password)
+    except ValueError as error:
+        refuse(error)
+
+    if first:
+        # A single-company install becomes the first company's workspace.
+        copied = import_single_company_data(
+            request.app.state.data_dir, request.app.state.workspaces.folder(user["workspace_id"])
+        )
+        if copied:
+            logger.info("Imported existing data into the first workspace: %s", copied)
+    return start_session(request, user)
 
 
 @router.post("/login")
-def login(body: LoginRequest, request: Request):
+def login(body: Login, request: Request):
     # Imported here because security builds on this module.
     from app.core.security import LOGIN_FAILURES, LOGIN_WINDOW, client_address, too_many
 
     limiter = request.app.state.limiter
-    key = f"login:{client_address(request)}"
-    blocked = "Too many wrong passwords. Try again in {} minutes."
+    keys = [f"login:{client_address(request)}", f"login-email:{body.email.strip().lower()}"]
+    blocked = "Too many failed sign-ins. Try again in {} minutes."
 
-    # A blocked address is refused even with the right password, or guessing
-    # could simply go on.
-    if auth_required() and (seconds := limiter.wait(key, LOGIN_FAILURES, LOGIN_WINDOW)):
-        raise too_many(blocked.format(-(-seconds // 60)), seconds)
+    # A blocked address or account is refused even with the right password,
+    # or guessing could simply go on.
+    for key in keys:
+        if seconds := limiter.wait(key, LOGIN_FAILURES, LOGIN_WINDOW):
+            raise too_many(blocked.format(-(-seconds // 60)), seconds)
 
-    for role, password in passwords().items():
-        if hmac.compare_digest(body.password.encode(), password.encode()):
-            request.session.clear()
-            request.session["role"] = role
-            request.session["id"] = secrets.token_hex(8)
-            return {"role": role}
+    user = request.app.state.platform.authenticate(body.email, body.password)
+    if user is None:
+        # Counted before the pause, so guesses sent in parallel count too.
+        for key in keys:
+            limiter.take(key, LOGIN_FAILURES, LOGIN_WINDOW)
+        time.sleep(1)
+        raise HTTPException(401, "That email or password isn't right")
 
-    if not auth_required():
-        return {"role": "admin"}
-
-    # Counted before the pause, so guesses sent in parallel count too.
-    limiter.take(key, LOGIN_FAILURES, LOGIN_WINDOW)
-    time.sleep(1)
-    raise HTTPException(401, "That password isn't right")
+    return start_session(request, user)
 
 
 @router.post("/logout")
-def logout(request: Request, response: Response):
-    from app.core.security import BROWSER_COOKIE
-
+def logout(request: Request):
     request.session.clear()
-    # The next person on this computer must not inherit the conversations.
-    response.delete_cookie(BROWSER_COOKIE, httponly=True, samesite="lax")
-    return {"role": None}
+    return {"user": None}
 
 
 @router.get("/me")
 def me(request: Request):
-    return {"role": current_role(request), "auth_required": auth_required()}
+    user = current_user(request)
+    if user is None:
+        return {"user": None, "workspace": None, "signup_open": signup_open(request)}
+    return {
+        "user": {key: user[key] for key in ("id", "name", "email", "role")},
+        "workspace": request.app.state.platform.workspace(user["workspace_id"]),
+        "signup_open": signup_open(request),
+    }
+
+
+class PasswordChange(BaseModel):
+    current: Password
+    new: Password
+
+
+@router.post("/account/password")
+def change_password(body: PasswordChange, request: Request):
+    user = require_member(request)
+    try:
+        request.app.state.platform.change_password(user["id"], body.current, body.new)
+    except ValueError as error:
+        refuse(error)
+    return {"changed": True}
+
+
+# --- Invitations -------------------------------------------------------------
+
+
+class NewInvite(BaseModel):
+    role: Literal["admin", "member"] = "member"
+
+
+@router.post("/team/invites")
+def create_invite(body: NewInvite, request: Request, role: str = Depends(require_admin)):
+    """A link to send to the new person. The token is shown only now."""
+
+    user = require_member(request)
+    invite, token = request.app.state.platform.invite(user["workspace_id"], body.role, user["id"])
+    return {**invite, "token": token, "path": f"/#/invite/{token}"}
+
+
+@router.delete("/team/invites/{invite_id}", dependencies=[Depends(require_admin)])
+def revoke_invite(invite_id: str, request: Request):
+    if not request.app.state.platform.revoke_invite(require_member(request)["workspace_id"], invite_id):
+        raise HTTPException(404, "No such invitation")
+    return {"revoked": invite_id}
+
+
+@router.get("/invites/{token}")
+def invite_details(token: str, request: Request):
+    """What the person opening an invitation link is joining."""
+
+    invite = request.app.state.platform.open_invite(token)
+    if invite is None:
+        raise HTTPException(404, "This invitation has expired or been used. Ask for a new one.")
+    return {"workspace": invite["workspace"], "role": invite["role"]}
+
+
+@router.post("/invites/{token}/accept")
+def accept_invite(token: str, body: Accept, request: Request):
+    try:
+        user = request.app.state.platform.accept_invite(token, body.name, body.email, body.password)
+    except LookupError as error:
+        raise HTTPException(404, str(error))
+    except ValueError as error:
+        refuse(error)
+    return start_session(request, user)
+
+
+# --- People in the company ---------------------------------------------------
+
+
+@router.get("/team", dependencies=[Depends(require_admin)])
+def team(request: Request):
+    platform = request.app.state.platform
+    workspace_id = require_member(request)["workspace_id"]
+    return {"users": platform.users(workspace_id), "invites": platform.invites(workspace_id)}
+
+
+class RoleChange(BaseModel):
+    role: Literal["owner", "admin", "member"]
+
+
+def colleague(request: Request, user_id: str) -> dict:
+    """Someone in the signed-in person's company, or 404."""
+
+    other = request.app.state.platform.user(user_id)
+    if other is None or other["workspace_id"] != require_member(request)["workspace_id"]:
+        raise HTTPException(404, "No such person")
+    return other
+
+
+def keep_an_owner(request: Request, other: dict) -> None:
+    if other["role"] == "owner" and request.app.state.platform.owners(other["workspace_id"]) == 1:
+        raise HTTPException(400, "A company needs an owner. Make someone else the owner first.")
+
+
+@router.patch("/team/users/{user_id}")
+def change_role(user_id: str, body: RoleChange, request: Request, role: str = Depends(require_admin)):
+    other = colleague(request, user_id)
+    # Only owners can make owners or change an owner.
+    if "owner" in (body.role, other["role"]) and role != "owner":
+        raise HTTPException(403, "Only an owner can do this")
+    if body.role != "owner":
+        keep_an_owner(request, other)
+    request.app.state.platform.set_role(user_id, body.role)
+    return colleague(request, user_id)
+
+
+@router.delete("/team/users/{user_id}")
+def remove_user(user_id: str, request: Request, role: str = Depends(require_admin)):
+    other = colleague(request, user_id)
+    if other["role"] == "owner" and role != "owner":
+        raise HTTPException(403, "Only an owner can do this")
+    keep_an_owner(request, other)
+    request.app.state.platform.remove_user(user_id)
+    return {"removed": user_id}

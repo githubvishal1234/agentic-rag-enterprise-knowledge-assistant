@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 
-from app.core.auth import require_admin, require_user
+from app.core.auth import require_admin, require_user, workspace
 
 router = APIRouter()
 
@@ -15,7 +15,7 @@ MAX_FILES_PER_REQUEST = 100
 
 @router.get("/documents", dependencies=[Depends(require_user)])
 def documents(request: Request):
-    state = request.app.state
+    state = workspace(request)
 
     with state.store_lock:
         counts = Counter(
@@ -45,7 +45,7 @@ def documents(request: Request):
 def document_chunks(source: str, request: Request):
     """A document's passages in order, for previewing a cited source."""
 
-    state = request.app.state
+    state = workspace(request)
 
     with state.store_lock:
         chunks = [
@@ -64,7 +64,7 @@ def document_chunks(source: str, request: Request):
 def ingest(file: UploadFile, request: Request, role: str = Depends(require_admin)):
     """Add one document (or a .zip) and wait until it is searchable."""
 
-    uploads = request.app.state.uploads
+    uploads = workspace(request).uploads
     job = uploads.submit([file], role)
     job["done"].wait()
     files = [entry for entry in job["files"] if entry["status"] != "unpacked"]
@@ -89,7 +89,7 @@ def ingest_batch(files: list[UploadFile], request: Request, role: str = Depends(
     if len(files) > MAX_FILES_PER_REQUEST:
         raise HTTPException(413, f"Send at most {MAX_FILES_PER_REQUEST} files per request")
 
-    uploads = request.app.state.uploads
+    uploads = workspace(request).uploads
     return uploads.snapshot(uploads.submit(files, role))
 
 
@@ -99,13 +99,13 @@ def ingest_jobs(request: Request):
 
     return [
         {**job, "files": [entry for entry in job["files"] if entry["status"] != "added"]}
-        for job in request.app.state.uploads.recent()
+        for job in workspace(request).uploads.recent()
     ]
 
 
 @router.get("/ingest/jobs/{job_id}", dependencies=[Depends(require_admin)])
 def ingest_job(job_id: str, request: Request):
-    job = request.app.state.uploads.get(job_id)
+    job = workspace(request).uploads.get(job_id)
     if job is None:
         raise HTTPException(404, "No such upload job")
     return job
@@ -113,7 +113,7 @@ def ingest_job(job_id: str, request: Request):
 
 @router.delete("/documents/{source}", dependencies=[Depends(require_admin)])
 def delete_document(source: str, request: Request):
-    state = request.app.state
+    state = workspace(request)
 
     with state.store_lock:
         removed = state.store.remove_source(source)

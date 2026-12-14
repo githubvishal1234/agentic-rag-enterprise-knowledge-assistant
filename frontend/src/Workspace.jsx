@@ -9,6 +9,7 @@ import Documents from "./pages/Documents.jsx";
 import Settings from "./pages/Settings.jsx";
 import { loadHistory, savedThread, saveThread, storeHistory } from "./storage.js";
 import { inRequests, problemWith } from "./uploads.js";
+import { isAdmin } from "./roles.js";
 
 // Hash routes: the API already owns paths like /documents.
 const PAGES = ["documents", "dashboard", "admin", "settings"];
@@ -28,9 +29,10 @@ function usePage() {
 
 // State that outlives a page switch lives here: an answer keeps streaming and
 // uploads keep going while the other page is open.
-export default function Workspace({ role, onSignOut, onExpired }) {
+export default function Workspace({ user, company, onSignOut, onExpired }) {
+  const admin = isAdmin(user.role);
   const requested = usePage();
-  const page = requested === "admin" && role !== "admin" ? "assistant" : requested;
+  const page = requested === "admin" && !admin ? "assistant" : requested;
   // undefined while loading, null when the server can't be reached.
   const [health, setHealth] = useState(undefined);
   // undefined while loading, null when the list couldn't be loaded.
@@ -75,7 +77,7 @@ export default function Workspace({ role, onSignOut, onExpired }) {
     if (saved) openConversation(saved);
 
     // Uploads still being read after a page reload.
-    if (role === "admin") {
+    if (admin) {
       request("/ingest/jobs")
         .then((jobs) => jobs.filter((job) => !job.done).forEach((job) => {
           const id = crypto.randomUUID();
@@ -249,7 +251,8 @@ export default function Workspace({ role, onSignOut, onExpired }) {
     <div className={`app${preview ? " has-preview" : ""}`}>
       <Sidebar
         page={page}
-        role={role}
+        user={user}
+        company={company}
         documentCount={documents?.length}
         history={history}
         currentThread={threadId}
@@ -270,7 +273,7 @@ export default function Workspace({ role, onSignOut, onExpired }) {
         <Documents
           documents={documents}
           uploads={uploads}
-          canEdit={role === "admin"}
+          canEdit={admin}
           onUpload={upload}
           onClearFinished={() => setUploads((all) => all.filter((group) =>
             group.files.some((file) => ["sending", "waiting", "reading"].includes(file.status))))}

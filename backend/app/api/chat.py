@@ -19,7 +19,7 @@ from app.agents.rag_agent import (
     summarize_turn,
     turn_usage,
 )
-from app.core.auth import auth_required, require_user
+from app.core.auth import is_admin, require_user, workspace
 from app.core.security import limit_questions, owner
 from app.rag.generator import generate_answer
 from app.rag.llm import has_credentials, model_name
@@ -63,15 +63,14 @@ def llm_problem(error: Exception) -> str:
 
 
 def open_thread(request: Request, role: str, thread_id: str | None, create: bool) -> str:
-    """The id of a conversation this browser may use, or 404.
+    """The id of a conversation the signed-in person may use, or 404.
 
-    People share a password, so a conversation belongs to the browser that
-    started it. With sign-in off there is nobody to keep apart and every
-    conversation is open. Someone else's conversation answers 404, the same as
+    A conversation belongs to the person who started it, within their
+    company's workspace. Someone else's conversation answers 404, the same as
     one that doesn't exist.
     """
 
-    state = request.app.state
+    state = workspace(request)
     me = owner(request)
 
     if thread_id is None:
@@ -86,14 +85,14 @@ def open_thread(request: Request, role: str, thread_id: str | None, create: bool
         ).values.get("messages"))
         if started:
             # From before conversations had owners.
-            allowed = not auth_required() or role == "admin"
+            allowed = is_admin(role)
         else:
             allowed = create
             if create:
                 belongs_to = state.activity.claim(thread_id, me)
-                allowed = belongs_to == me or not auth_required()
+                allowed = belongs_to == me
     else:
-        allowed = belongs_to == me or not auth_required()
+        allowed = belongs_to == me
 
     if not allowed:
         raise HTTPException(404, "Conversation not found")
@@ -195,14 +194,14 @@ def answer_with_agent(state, body: ChatRequest, thread_id: str, role: str) -> di
 
 @router.post("/query", dependencies=[Depends(limit_questions)])
 def query(body: QueryRequest, request: Request):
-    return answer_once(request.app.state, body)
+    return answer_once(workspace(request), body)
 
 
 @router.post("/chat", dependencies=[Depends(limit_questions)])
 def chat(body: ChatRequest, request: Request, role: str = Depends(require_user)):
     require_credentials()
     thread_id = open_thread(request, role, body.thread_id, create=True)
-    return answer_with_agent(request.app.state, body, thread_id, role)
+    return answer_with_agent(workspace(request), body, thread_id, role)
 
 
 @router.post("/chat/stream", dependencies=[Depends(limit_questions)])
@@ -214,7 +213,7 @@ def chat_stream(body: ChatRequest, request: Request, role: str = Depends(require
     """
 
     require_credentials()
-    state = request.app.state
+    state = workspace(request)
     thread_id = open_thread(request, role, body.thread_id, create=True)
     config = {"configurable": {"thread_id": thread_id, "stream_text": True}}
     log = QuestionLog(state.activity, body, thread_id, role)
@@ -278,7 +277,7 @@ def chat_stream(body: ChatRequest, request: Request, role: str = Depends(require
 
 @router.get("/chat/{thread_id}")
 def chat_history(thread_id: str, request: Request, role: str = Depends(require_user)):
-    state = request.app.state
+    state = workspace(request)
     open_thread(request, role, thread_id, create=False)
     messages = state.agent.get_state(
         {"configurable": {"thread_id": thread_id}}

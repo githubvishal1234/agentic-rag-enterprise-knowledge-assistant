@@ -5,8 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core import auth
-from app.core.auth import auth_required, require_admin, require_user
+from app.core.auth import require_admin, require_member, require_user, workspace
 from app.core.security import owner
 from app.rag import llm
 
@@ -23,10 +22,10 @@ class Feedback(BaseModel):
 
 @router.put("/feedback", dependencies=[Depends(require_user)])
 def feedback(body: Feedback, request: Request):
-    log = request.app.state.activity
+    log = workspace(request).activity
     thread_id = log.thread_of(body.answer_id)
     # Only whoever asked can rate the answer.
-    if auth_required() and thread_id and log.owner(thread_id) not in (None, owner(request)):
+    if thread_id and log.owner(thread_id) not in (None, owner(request)):
         raise HTTPException(404, "That answer isn't in the log")
     if not log.rate(body.answer_id, body.rating, body.comment or None):
         raise HTTPException(404, "That answer isn't in the log")
@@ -35,7 +34,7 @@ def feedback(body: Feedback, request: Request):
 
 @router.get("/stats", dependencies=[Depends(require_user)])
 def stats(request: Request, days: int = Query(default=14, ge=1, le=90)):
-    state = request.app.state
+    state = workspace(request)
     tables = state.tables.tables()
     return {
         **state.activity.stats(days),
@@ -49,23 +48,23 @@ def stats(request: Request, days: int = Query(default=14, ge=1, le=90)):
 
 @router.get("/admin/queries", dependencies=[Depends(require_admin)])
 def queries(request: Request):
-    return request.app.state.activity.recent_queries()
+    return workspace(request).activity.recent_queries()
 
 
 @router.get("/admin/uploads", dependencies=[Depends(require_admin)])
 def uploads(request: Request):
-    return request.app.state.activity.recent_uploads()
+    return workspace(request).activity.recent_uploads()
 
 
 @router.get("/settings")
-def settings(role: str = Depends(require_user)):
+def settings(request: Request):
     """How the server is set up. Never includes keys or passwords."""
 
+    user = require_member(request)
     return {
-        "role": role,
+        "role": user["role"],
+        "workspace": request.app.state.platform.workspace(user["workspace_id"])["name"],
         "provider": llm.provider(),
         "model": llm.model_name(),
         "llm_configured": llm.has_credentials(),
-        "auth_required": auth.auth_required(),
-        "roles_with_password": sorted(auth.passwords()),
     }

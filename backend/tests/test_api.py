@@ -1,6 +1,5 @@
-from fastapi.testclient import TestClient
+from conftest import restarted_app
 
-from app import main
 from app.api import chat
 
 
@@ -20,12 +19,12 @@ def test_query_before_ingest(client):
     assert response.json()["sources"] == []
 
 
-def test_ingest_and_query(client, docs_dir, tmp_path):
+def test_ingest_and_query(client, docs_dir, workspace):
     response = upload(client, docs_dir / "company_it_policy.txt")
 
     assert response.status_code == 200
     assert response.json()["chunks"] > 0
-    assert (tmp_path / "vectorstore" / "index.faiss").exists()
+    assert (workspace.data_dir / "vectorstore" / "index.faiss").exists()
 
     duplicate = upload(client, docs_dir / "company_it_policy.txt")
     assert duplicate.status_code == 409
@@ -46,7 +45,7 @@ def test_store_reloads_on_startup(client, docs_dir):
     upload(client, docs_dir / "leave_policy.pdf")
 
     # Restart the app: the lifespan should load the saved store.
-    with TestClient(main.app) as restarted:
+    with restarted_app() as restarted:
         response = restarted.post("/query", json={"question": "Annual leave?"})
 
     assert response.json()["sources"][0]["source"] == "leave_policy.pdf"
@@ -100,7 +99,8 @@ def test_missing_api_key_returns_503(client, docs_dir, monkeypatch):
 
 
 
-def test_delete_document(client, docs_dir, tmp_path):
+def test_delete_document(client, docs_dir, workspace):
+    folder = workspace.data_dir
     upload(client, docs_dir / "company_it_policy.txt")
     upload(client, docs_dir / "leave_policy.pdf")
 
@@ -109,14 +109,14 @@ def test_delete_document(client, docs_dir, tmp_path):
     assert response.status_code == 200
     assert response.json()["removed_chunks"] == 2
     assert [d["source"] for d in client.get("/documents").json()] == ["leave_policy.pdf"]
-    assert not (tmp_path / "documents" / "company_it_policy.txt").exists()
+    assert not (folder / "documents" / "company_it_policy.txt").exists()
     assert client.delete("/documents/company_it_policy.txt").status_code == 404
 
     # The removal is saved: a restarted app doesn't bring it back.
-    with TestClient(main.app) as restarted:
+    with restarted_app() as restarted:
         assert [d["source"] for d in restarted.get("/documents").json()] == ["leave_policy.pdf"]
         restarted.delete("/documents/leave_policy.pdf")
 
-    assert not (tmp_path / "vectorstore").exists()
-    with TestClient(main.app) as restarted:
+    assert not (folder / "vectorstore").exists()
+    with restarted_app() as restarted:
         assert restarted.get("/documents").json() == []

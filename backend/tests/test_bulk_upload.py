@@ -4,7 +4,8 @@ import io
 import time
 import zipfile
 
-import pytest
+from conftest import join, workspace_of
+from fastapi.testclient import TestClient
 
 from app import main
 from app.api import documents
@@ -39,7 +40,7 @@ def statuses(job):
 
 def test_many_files_are_indexed_in_groups(client, monkeypatch):
     saves = []
-    store = main.app.state.store
+    store = workspace_of(client).store
     original = store.save
     monkeypatch.setattr(store, "save", lambda d: (saves.append(len(store.documents)), original(d)))
 
@@ -53,8 +54,8 @@ def test_many_files_are_indexed_in_groups(client, monkeypatch):
     assert 1 <= len(saves) <= 60 // ingest_queue.COMMIT_FILES + 2
     answer = client.post("/query", json={"question": "code word word42", "k": 1}).json()
     assert answer["sources"][0]["source"] == "note_42.txt"
-    assert (main.DATA_DIR / "documents" / "note_42.txt").exists()
-    assert not any((main.DATA_DIR / "incoming").iterdir())
+    assert (workspace_of(client).data_dir / "documents" / "note_42.txt").exists()
+    assert not any((workspace_of(client).data_dir / "incoming").iterdir())
 
 
 def test_mixed_batch_reports_each_file(client, docs_dir):
@@ -149,13 +150,12 @@ def test_questions_are_answered_while_files_are_read(client, monkeypatch):
     assert finished(client, job_id)["counts"]["added"] == 1
 
 
-def test_jobs_need_an_admin(client, monkeypatch):
-    monkeypatch.setenv("ASSISTANT_PASSWORD", "employee-pass")
-    assert client.post("/ingest/batch", files=text_files(1)).status_code == 401
-    client.post("/login", json={"password": "employee-pass"})
-    assert client.post("/ingest/batch", files=text_files(1)).status_code == 403
-    assert client.get("/ingest/jobs").status_code == 403
-    assert client.get("/ingest/jobs/abc").status_code == 403
+def test_jobs_need_an_admin(client):
+    assert TestClient(main.app).post("/ingest/batch", files=text_files(1)).status_code == 401
+    member = join(client)
+    assert member.post("/ingest/batch", files=text_files(1)).status_code == 403
+    assert member.get("/ingest/jobs").status_code == 403
+    assert member.get("/ingest/jobs/abc").status_code == 403
 
 
 def test_recent_jobs_and_unknown_jobs(client):
@@ -169,13 +169,13 @@ def test_a_group_that_cannot_be_saved_is_rolled_back(client, monkeypatch):
     def broken(directory):
         raise OSError("disk full")
 
-    monkeypatch.setattr(main.app.state.store, "save", broken)
+    monkeypatch.setattr(workspace_of(client).store, "save", broken)
     job = finished(client, client.post("/ingest/batch", files=text_files(3)).json()["id"])
 
     assert job["counts"]["failed"] == 3
     assert {entry["error"] for entry in job["files"]} == {"Could not save the index"}
     assert client.get("/documents").json() == []
-    assert not (main.DATA_DIR / "documents" / "note_0.txt").exists()
+    assert not (workspace_of(client).data_dir / "documents" / "note_0.txt").exists()
 
     # Once saving works again the same files can be added.
     monkeypatch.undo()

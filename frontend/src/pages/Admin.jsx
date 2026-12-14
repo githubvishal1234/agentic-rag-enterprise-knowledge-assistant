@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Loading from "../components/Loading.jsx";
+import { ROLE_NAMES } from "../roles.js";
 import { formatBytes } from "../text.js";
 import { useLoaded } from "../useLoaded.js";
 
@@ -69,7 +70,7 @@ function Queries({ onExpired }) {
                 <span>{(row.input_tokens + row.output_tokens).toLocaleString("en-US")} tokens</span>
               )}
               <span>{row.citations} {row.citations === 1 ? "source" : "sources"}</span>
-              <span>{row.role === "admin" ? "Admin" : "Employee"}</span>
+              <span>{ROLE_NAMES[row.role] ?? row.role}</span>
               {row.model && <span>{row.model}</span>}
               {row.rating && <strong>Rated {row.rating === "up" ? "right" : "wrong"}</strong>}
             </p>

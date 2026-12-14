@@ -1,4 +1,6 @@
 import pytest
+from conftest import join, workspace_of
+from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
 from app import main
@@ -49,26 +51,25 @@ def test_failures_are_logged(client, model, tmp_path, monkeypatch):  # noqa: F81
     def boom(*args, **kwargs):
         raise RuntimeError("secret detail")
 
-    monkeypatch.setattr(main.app.state.agent, "stream", boom)
+    monkeypatch.setattr(workspace_of(client).agent, "stream", boom)
     [event] = stream_events(client, {"message": "Hi"})
     assert event["type"] == "error" and "secret" not in event["detail"]
     assert client.get("/stats").json()["statuses"]["error"] == 1
     assert client.get("/stats").json()["median_seconds"] is None
 
 
-def test_employees_see_totals_but_not_questions(client, monkeypatch):
-    monkeypatch.setenv("ASSISTANT_PASSWORD", "employee-pass")
+def test_members_see_totals_but_not_questions(client, monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "sk-secret")
     for path in ["/stats", "/settings", "/admin/queries", "/admin/uploads"]:
-        assert client.get(path).status_code == 401
+        assert TestClient(main.app).get(path).status_code == 401
 
-    client.post("/login", json={"password": "employee-pass"})
-    assert client.get("/stats").status_code == 200
-    assert client.get("/admin/queries").status_code == 403
-    assert client.get("/admin/uploads").status_code == 403
-    settings = client.get("/settings")
-    assert settings.json()["role"] == "user"
-    assert "secret" not in settings.text and "employee-pass" not in settings.text
+    member = join(client)
+    assert member.get("/stats").status_code == 200
+    assert member.get("/admin/queries").status_code == 403
+    assert member.get("/admin/uploads").status_code == 403
+    settings = member.get("/settings")
+    assert settings.json()["role"] == "member" and settings.json()["workspace"] == "Northwind"
+    assert "secret" not in settings.text and "password" not in settings.text
 
 
 @pytest.mark.parametrize("answer, citations, gave_up, status", [

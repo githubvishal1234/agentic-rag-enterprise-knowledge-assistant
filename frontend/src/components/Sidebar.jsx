@@ -1,3 +1,5 @@
+import { isAdmin, ROLE_NAMES } from "../roles.js";
+
 // Two lines of text, one of them highlighted: what every answer does.
 export function Brand() {
   return (
@@ -13,7 +15,7 @@ export function Brand() {
 }
 
 export default function Sidebar({
-  page, role, documentCount, history, currentThread, busy, onOpen, onNew, onSignOut,
+  page, user, company, documentCount, history, currentThread, busy, onOpen, onNew, onSignOut,
 }) {
   const conversations = (
     <ul className="history-list">
@@ -47,7 +49,7 @@ export default function Sidebar({
           {documentCount > 0 && <span className="nav-count">{documentCount}</span>}
         </a>
         <a href="#/dashboard" aria-current={page === "dashboard" ? "page" : undefined}>Dashboard</a>
-        {role === "admin" && (
+        {isAdmin(user.role) && (
           <a href="#/admin" aria-current={page === "admin" ? "page" : undefined}>Admin</a>
         )}
         <a href="#/settings" aria-current={page === "settings" ? "page" : undefined}>Settings</a>
@@ -72,12 +74,13 @@ export default function Sidebar({
         </>
       )}
 
-      {onSignOut && (
-        <div className="account">
-          <span>Signed in as {role === "admin" ? "an admin" : "an employee"}</span>
-          <button onClick={onSignOut}>Sign out</button>
-        </div>
-      )}
+      <div className="account">
+        <span title={user.email}>
+          {user.name}
+          {company && <span className="account-company">{company} · {ROLE_NAMES[user.role]}</span>}
+        </span>
+        <button onClick={onSignOut}>Sign out</button>
+      </div>
     </header>
   );
 }
