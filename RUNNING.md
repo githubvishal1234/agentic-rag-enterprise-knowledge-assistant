@@ -226,6 +226,8 @@ Open **http://localhost:8000**.
 Using Ollama from inside Docker: `localhost` means the container itself, so
 set `LLM_BASE_URL=http://host.docker.internal:11434/v1` in `.env`.
 
+To deploy it on a server with HTTPS, see [DEPLOY.md](DEPLOY.md).
+
 ## 8. Tests
 
 The backend tests use fake AI responses, so they need no key and cost nothing:

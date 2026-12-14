@@ -35,6 +35,8 @@ docker build -t knowledge-assistant .
 docker run -p 8000:8000 --env-file .env -v knowledge-assistant-data:/app/data knowledge-assistant
 ```
 
+To put it on a server with HTTPS and sign-in, follow [DEPLOY.md](DEPLOY.md).
+
 ## How it works
 
 ```
@@ -106,7 +108,7 @@ answer is unsourced and lists the documents it looked at.
   passwords, rate limits, and conversations private to the browser that
   started them.
 - Pluggable LLM through LangChain: Claude, OpenAI, Gemini, Groq or Ollama.
-- Docker image, GitHub Actions CI, 180 backend and 9 frontend tests.
+- Docker image, GitHub Actions CI, 184 backend and 9 frontend tests.
 - Evaluation sets for retrieval, answer quality and accounts.
 
 | Path | Contents |
@@ -178,7 +180,7 @@ What the numbers say, and don't:
 
 ## Tests
 
-180 backend tests (scripted LLM responses, no key needed), including one
+184 backend tests (scripted LLM responses, no key needed), including one
 through LangChain's real `ChatOpenAI` class against a mocked API, and 9 frontend
 tests. CI also lints and builds the web app, and builds and starts the Docker
 image, on every push to `main` and every pull request:

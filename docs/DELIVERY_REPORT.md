@@ -17,7 +17,7 @@ branch ([pull request 1](https://github.com/githubvishal1234/agentic-rag-enterpr
 | Knowing how it's used | Nothing recorded | Questions, time, tokens, outcomes, uploads, ratings |
 | Conversations | Open to anyone with the id | Private to the browser that started them (with sign-in on) |
 | Limits | One-second pause on a wrong password | Lockout, question rate, body and file sizes |
-| Tests | 61 backend | 180 backend, 9 frontend, lint |
+| Tests | 61 backend | 184 backend, 9 frontend, lint |
 
 ## Measured
 
@@ -64,6 +64,20 @@ that note doesn't change what the model is asked or how it answers.
 | Uploads surviving a restart | Files still queued are dropped; added ones stay |
 | More than one server process | Limits and the queue are in memory |
 | Real accounting exports; dropping a folder onto the page | Not tested |
+
+## After delivery (14 December 2026)
+
+A bulk test with 43 payroll files across eight departments
+(`data/payroll_test`) showed that questions spanning many tables ran out of
+steps. Fixed: tables with the same columns are totalled in one query, the last
+step answers from what was found, search also matches on file names, and
+citations with invisible characters are read. Results on Groq, one run each:
+all-department totals and over-budget questions now correct (failed before);
+the overtime reason is found; retrieval 26/26; accounts 11/12 (the miss passed
+on two reruns). In one run, a payslip-versus-register answer quoted register
+figures its query had not returned. *How this was calculated* shows the
+query, so check it for figures that matter. Deployment steps are in
+[DEPLOY.md](../DEPLOY.md).
 
 ## Before going live
 
