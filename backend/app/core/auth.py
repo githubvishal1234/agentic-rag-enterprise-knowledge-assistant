@@ -68,6 +68,16 @@ def workspace(request: Request):
     return request.app.state.workspaces.get(require_member(request)["workspace_id"])
 
 
+def hidden_sources(request: Request) -> frozenset[str]:
+    """Documents the signed-in person may not read: those limited to groups
+    they aren't in. Admins and owners read everything."""
+
+    user = require_member(request)
+    if is_admin(user["role"]):
+        return frozenset()
+    return request.app.state.platform.hidden_sources(user["workspace_id"], user["id"])
+
+
 def signup_open(request: Request) -> bool:
     return setting("SIGNUP") == "open" or not request.app.state.platform.has_workspaces()
 

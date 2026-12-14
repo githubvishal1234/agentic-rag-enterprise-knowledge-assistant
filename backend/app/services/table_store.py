@@ -141,8 +141,11 @@ class TableStore:
             db.row_factory = sqlite3.Row
             return [dict(row) for row in db.execute(f"SELECT * FROM {quoted(name)}")]
 
-    def query(self, sql: str) -> dict:
+    def query(self, sql: str, hidden: frozenset[str] | set[str] = frozenset()) -> dict:
         """Run one SELECT. {"columns", "rows", "truncated", "tables"}.
+
+        Tables named in `hidden` (from documents the person may not read), the
+        list of tables and SQLite's own schema can't be read.
 
         The SQL comes from a model reading user documents, so the database
         itself refuses anything but reading: a read-only connection, an
@@ -155,6 +158,8 @@ class TableStore:
             if action == sqlite3.SQLITE_FUNCTION and (second or "").lower() in BLOCKED_FUNCTIONS:
                 return sqlite3.SQLITE_DENY
             if action == sqlite3.SQLITE_READ and first:
+                if first in hidden or first.startswith(("_", "sqlite_")):
+                    return sqlite3.SQLITE_DENY
                 used.add(first)
             return sqlite3.SQLITE_OK if action in ALLOWED_ACTIONS else sqlite3.SQLITE_DENY
 

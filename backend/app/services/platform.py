@@ -88,6 +88,22 @@ class Platform:
                     created REAL NOT NULL,
                     expires REAL NOT NULL,
                     accepted_by TEXT);
+                CREATE TABLE IF NOT EXISTS groups (
+                    id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+                    name TEXT NOT NULL,
+                    UNIQUE (workspace_id, name));
+                CREATE TABLE IF NOT EXISTS group_members (
+                    group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    PRIMARY KEY (group_id, user_id));
+                -- A document with rows here is readable only by admins and by
+                -- members of those groups; without rows, by everyone.
+                CREATE TABLE IF NOT EXISTS document_access (
+                    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+                    source TEXT NOT NULL,
+                    group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+                    PRIMARY KEY (workspace_id, source, group_id));
             """)
 
     def _connect(self) -> sqlite3.Connection:
@@ -238,3 +254,83 @@ class Platform:
         except sqlite3.IntegrityError:
             raise Conflict("That email already has an account. Sign in instead.")
         return self.user(user_id)
+
+    # --- Groups and document access -------------------------------------------
+
+    def groups(self, workspace_id: str) -> list[dict]:
+        groups = self._all("SELECT id, name FROM groups WHERE workspace_id = ? ORDER BY name", workspace_id)
+        members = self._all(
+            "SELECT group_id, user_id FROM group_members JOIN groups ON groups.id = group_id "
+            "WHERE workspace_id = ?", workspace_id,
+        )
+        documents = self._all("SELECT group_id, source FROM document_access WHERE workspace_id = ?", workspace_id)
+        for group in groups:
+            group["members"] = [m["user_id"] for m in members if m["group_id"] == group["id"]]
+            group["documents"] = sorted(d["source"] for d in documents if d["group_id"] == group["id"])
+        return groups
+
+    def group(self, workspace_id: str, group_id: str) -> dict | None:
+        return self._one("SELECT id, name FROM groups WHERE id = ? AND workspace_id = ?", group_id, workspace_id)
+
+    def create_group(self, workspace_id: str, name: str) -> dict:
+        group_id = secrets.token_hex(8)
+        try:
+            with closing(self._connect()) as db, db:
+                db.execute("INSERT INTO groups VALUES (?, ?, ?)", (group_id, workspace_id, name))
+        except sqlite3.IntegrityError:
+            raise Conflict(f"There is already a group called {name}")
+        return self.group(workspace_id, group_id)
+
+    def delete_group(self, workspace_id: str, group_id: str) -> None:
+        """Refused while a document is limited to this group alone, because
+        deleting it would open that document to everyone."""
+
+        only = self._all(
+            "SELECT source FROM document_access WHERE workspace_id = ? AND group_id = ? AND source NOT IN "
+            "(SELECT source FROM document_access WHERE workspace_id = ? AND group_id != ?)",
+            workspace_id, group_id, workspace_id, group_id,
+        )
+        if only:
+            names = ", ".join(row["source"] for row in only[:3]) + (" and others" if len(only) > 3 else "")
+            raise Conflict(f"Only this group can read {names}. Change who can read them first.")
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM groups WHERE id = ? AND workspace_id = ?", (group_id, workspace_id))
+
+    def set_group_members(self, workspace_id: str, group_id: str, user_ids: list[str]) -> None:
+        people = {user["id"] for user in self.users(workspace_id)}
+        if not set(user_ids) <= people:
+            raise ValueError("Everyone in a group must belong to this company")
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM group_members WHERE group_id = ?", (group_id,))
+            db.executemany("INSERT INTO group_members VALUES (?, ?)", [(group_id, u) for u in set(user_ids)])
+
+    def document_groups(self, workspace_id: str) -> dict[str, list[str]]:
+        """Source -> the groups it is limited to, for limited documents only."""
+
+        limited: dict[str, list[str]] = {}
+        for row in self._all("SELECT source, group_id FROM document_access WHERE workspace_id = ?", workspace_id):
+            limited.setdefault(row["source"], []).append(row["group_id"])
+        return limited
+
+    def set_document_groups(self, workspace_id: str, source: str, group_ids: list[str]) -> None:
+        """Limit a document to these groups; an empty list opens it to everyone."""
+
+        mine = {group["id"] for group in self._all("SELECT id FROM groups WHERE workspace_id = ?", workspace_id)}
+        if not set(group_ids) <= mine:
+            raise ValueError("Unknown group")
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM document_access WHERE workspace_id = ? AND source = ?", (workspace_id, source))
+            db.executemany(
+                "INSERT INTO document_access VALUES (?, ?, ?)", [(workspace_id, source, g) for g in set(group_ids)]
+            )
+
+    def hidden_sources(self, workspace_id: str, user_id: str) -> frozenset[str]:
+        """Limited documents that none of this person's groups may read."""
+
+        rows = self._all(
+            "SELECT DISTINCT source FROM document_access WHERE workspace_id = ? AND source NOT IN ("
+            "  SELECT source FROM document_access JOIN group_members USING (group_id)"
+            "  WHERE workspace_id = ? AND user_id = ?)",
+            workspace_id, workspace_id, user_id,
+        )
+        return frozenset(row["source"] for row in rows)

@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.auth import require_admin, require_member, require_user, workspace
+from app.core.auth import hidden_sources, require_admin, require_member, require_user, workspace
 from app.core.security import owner
 from app.rag import llm
 
@@ -35,11 +35,13 @@ def feedback(body: Feedback, request: Request):
 @router.get("/stats", dependencies=[Depends(require_user)])
 def stats(request: Request, days: int = Query(default=14, ge=1, le=90)):
     state = workspace(request)
-    tables = state.tables.tables()
+    hidden = hidden_sources(request)
+    tables = [table for table in state.tables.tables() if table["source"] not in hidden]
+    passages = [d for d in state.store.documents if d.metadata["source"] not in hidden]
     return {
         **state.activity.stats(days),
-        "documents": len({d.metadata["source"] for d in state.store.documents}),
-        "passages": len(state.store.documents),
+        "documents": len({d.metadata["source"] for d in passages}),
+        "passages": len(passages),
         "tables": len(tables),
         "table_rows": sum(table["row_count"] for table in tables),
         "llm_configured": llm.has_credentials(),

@@ -19,7 +19,7 @@ from app.agents.rag_agent import (
     summarize_turn,
     turn_usage,
 )
-from app.core.auth import is_admin, require_user, workspace
+from app.core.auth import hidden_sources, is_admin, require_user, workspace
 from app.core.security import limit_questions, owner
 from app.rag.generator import generate_answer
 from app.rag.llm import has_credentials, model_name
@@ -135,11 +135,11 @@ class QuestionLog:
             logger.exception("Could not log a question")
 
 
-def answer_once(state, body: QueryRequest) -> dict:
+def answer_once(state, body: QueryRequest, hidden: frozenset[str] = frozenset()) -> dict:
     """Plain RAG: one search, one model call."""
 
     with state.store_lock:
-        chunks = state.store.hybrid_search(body.question, k=body.k)
+        chunks = state.store.hybrid_search(body.question, k=body.k, exclude=hidden)
 
     if not chunks:
         return {
@@ -165,7 +165,9 @@ def answer_once(state, body: QueryRequest) -> dict:
     }
 
 
-def answer_with_agent(state, body: ChatRequest, thread_id: str, role: str) -> dict:
+def answer_with_agent(
+    state, body: ChatRequest, thread_id: str, role: str, hidden: frozenset[str] = frozenset()
+) -> dict:
     """One agent turn in a conversation, logged."""
 
     log = QuestionLog(state.activity, body, thread_id, role)
@@ -173,7 +175,7 @@ def answer_with_agent(state, body: ChatRequest, thread_id: str, role: str) -> di
     try:
         values = state.agent.invoke(
             {"messages": [{"role": "user", "content": body.message}]},
-            {"configurable": {"thread_id": thread_id}},
+            {"configurable": {"thread_id": thread_id, "hidden_sources": sorted(hidden)}},
         )
         result = summarize_turn(values["messages"])
         log.done(values["messages"], result)
@@ -194,14 +196,14 @@ def answer_with_agent(state, body: ChatRequest, thread_id: str, role: str) -> di
 
 @router.post("/query", dependencies=[Depends(limit_questions)])
 def query(body: QueryRequest, request: Request):
-    return answer_once(workspace(request), body)
+    return answer_once(workspace(request), body, hidden_sources(request))
 
 
 @router.post("/chat", dependencies=[Depends(limit_questions)])
 def chat(body: ChatRequest, request: Request, role: str = Depends(require_user)):
     require_credentials()
     thread_id = open_thread(request, role, body.thread_id, create=True)
-    return answer_with_agent(workspace(request), body, thread_id, role)
+    return answer_with_agent(workspace(request), body, thread_id, role, hidden_sources(request))
 
 
 @router.post("/chat/stream", dependencies=[Depends(limit_questions)])
@@ -215,7 +217,9 @@ def chat_stream(body: ChatRequest, request: Request, role: str = Depends(require
     require_credentials()
     state = workspace(request)
     thread_id = open_thread(request, role, body.thread_id, create=True)
-    config = {"configurable": {"thread_id": thread_id, "stream_text": True}}
+    config = {"configurable": {
+        "thread_id": thread_id, "stream_text": True, "hidden_sources": sorted(hidden_sources(request)),
+    }}
     log = QuestionLog(state.activity, body, thread_id, role)
 
     def event(data: dict) -> str:

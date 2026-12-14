@@ -7,6 +7,8 @@ export function useLoaded(path, onExpired) {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    // A null path loads nothing (e.g. data only admins may read).
+    if (!path) return undefined;
     let current = true;
     request(path)
       .then((data) => current && setState({ data }))

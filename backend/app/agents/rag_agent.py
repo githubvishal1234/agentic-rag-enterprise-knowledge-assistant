@@ -228,7 +228,9 @@ def build_agent(
     # ToolMessage artifact, which is how citations are resolved later.
 
     @tool(response_format="content_and_artifact")
-    def search_documents(query: str, state: Annotated[dict, InjectedState]) -> tuple[str, list[dict]]:
+    def search_documents(
+        query: str, state: Annotated[dict, InjectedState], config: RunnableConfig
+    ) -> tuple[str, list[dict]]:
         """Search the company documents (policies, handbooks) and return the
         most relevant passages. Use specific queries; search again with
         different wording if the results miss."""
@@ -237,7 +239,7 @@ def build_agent(
             return LOOKUPS_USED, []
 
         with store_lock:
-            chunks = store.hybrid_search(query, k=5)
+            chunks = store.hybrid_search(query, k=5, exclude=hidden_sources(config))
 
         if not chunks:
             return "No matching passages found.", []
@@ -246,7 +248,7 @@ def build_agent(
 
     @tool(response_format="content_and_artifact")
     def read_document(
-        source: str, state: Annotated[dict, InjectedState], start_chunk: int = 0
+        source: str, state: Annotated[dict, InjectedState], config: RunnableConfig, start_chunk: int = 0
     ) -> tuple[str, list[dict]]:
         """Read consecutive passages of one document, starting at a chunk
         number, to see a whole section. `source` is the file name exactly as
@@ -255,9 +257,10 @@ def build_agent(
         if rounds_used(state["messages"], LOOKUPS) > MAX_LOOKUP_ROUNDS:
             return LOOKUPS_USED, []
 
+        hidden = hidden_sources(config)
         with store_lock:
             chunks = sorted(
-                (as_chunk(d) for d in store.documents if d.metadata["source"] == source),
+                (as_chunk(d) for d in store.documents if d.metadata["source"] == source and source not in hidden),
                 key=lambda chunk: chunk["metadata"]["chunk_id"],
             )
 
@@ -274,14 +277,16 @@ def build_agent(
         return f"{header}\n\n{llm.format_passages(selected)}", selected
 
     @tool
-    def list_documents() -> str:
+    def list_documents(config: RunnableConfig) -> str:
         """List the documents in the knowledge base with their chunk counts."""
 
+        hidden = hidden_sources(config)
         with store_lock:
             counts = {}
             for document in store.documents:
                 source = document.metadata["source"]
-                counts[source] = counts.get(source, 0) + 1
+                if source not in hidden:
+                    counts[source] = counts.get(source, 0) + 1
 
         if not counts:
             return "The knowledge base is empty."
@@ -319,12 +324,22 @@ def build_agent(
             how = f"Currency: not stated in the data. Show plain numbers, no currency name or symbol.\n{how}"
         return how.strip(), chunks
 
+    def readable_tables(config: RunnableConfig) -> list[dict]:
+        hidden = hidden_sources(config)
+        return [table for table in tables.tables() if table["source"] not in hidden]
+
+    def readable(name: str, config: RunnableConfig) -> dict:
+        table = tables.get(name)
+        if table["source"] in hidden_sources(config):
+            raise ValueError(f"No table named {name!r}. Use list_tables.")
+        return table
+
     @tool
-    def list_tables() -> str:
+    def list_tables(config: RunnableConfig) -> str:
         """List the tables found in the documents: table name, file, columns
         (as used in SQL), number of rows, and notes about the data."""
 
-        found = tables.tables()
+        found = readable_tables(config)
         shapes: dict[tuple, list[str]] = {}
         for table in found:
             shapes.setdefault(tuple(c["name"] for c in table["columns"]), []).append(table["name"])
@@ -344,7 +359,9 @@ def build_agent(
         ]) or "There are no tables."
 
     @tool(response_format="content_and_artifact")
-    def query_table(sql: str, state: Annotated[dict, InjectedState]) -> tuple[str, dict]:
+    def query_table(
+        sql: str, state: Annotated[dict, InjectedState], config: RunnableConfig
+    ) -> tuple[str, dict]:
         """Run one read-only SQLite SELECT over the document tables, for exact
         totals, counts, averages, filters and groupings. Table and column
         names come from list_tables. Dates are text as YYYY-MM-DD. Match text
@@ -353,7 +370,8 @@ def build_agent(
 
         if needs_statement(state["messages"]):
             raise ValueError(STATEMENT_FIRST)
-        result = tables.query(sql)
+        hidden = {table["name"] for table in tables.tables()} - {table["name"] for table in readable_tables(config)}
+        result = tables.query(sql, hidden)
         notes = [note for name in result["tables"] for note in tables.get(name)["notes"]]
         how, chunks = cite(result["tables"])
         sources = [describe(tables.get(name)) for name in result["tables"]]
@@ -373,6 +391,7 @@ def build_agent(
     def financial_statement(
         statement: Literal["balance_sheet", "profit_and_loss", "trial_balance"],
         table_names: list[str],
+        config: RunnableConfig,
         start_date: str | None = None,
         end_date: str | None = None,
         account_types: dict[str, str] | None = None,
@@ -386,7 +405,7 @@ def build_agent(
         combine_documents adds up tables from different files, only when the
         user asks for that. The result includes common ratios."""
 
-        chosen = [(tables.get(name), tables.rows(name)) for name in dict.fromkeys(table_names)]
+        chosen = [(readable(name, config), tables.rows(name)) for name in dict.fromkeys(table_names)]
         if not chosen:
             raise ValueError("Give at least one table name from list_tables.")
         if len({table["source"] for table, _ in chosen}) > 1 and not combine_documents:
@@ -477,6 +496,12 @@ def build_agent(
     graph.add_edge("give_up", END)
 
     return graph.compile(checkpointer=checkpointer or InMemorySaver())
+
+
+def hidden_sources(config: RunnableConfig | None) -> frozenset[str]:
+    """Documents the person asking may not read (set per request by the API)."""
+
+    return frozenset((config or {}).get("configurable", {}).get("hidden_sources", ()))
 
 
 def last_question(messages: list[BaseMessage]) -> int:

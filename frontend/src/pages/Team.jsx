@@ -136,6 +136,8 @@ export default function Team({ me, onExpired }) {
               ))}
             </ul>
 
+            <Groups people={data.users} onExpired={onExpired} />
+
             <h2>Invitations not yet used</h2>
             {data.invites.length === 0 ? (
               <p className="empty">None.</p>
@@ -159,5 +161,97 @@ export default function Team({ me, onExpired }) {
         )}
       </div>
     </main>
+  );
+}
+
+// Groups decide who can read documents limited to them (on the Documents page).
+function Groups({ people, onExpired }) {
+  const { data: groups, error, reload } = useLoaded("/groups", onExpired);
+  const [name, setName] = useState("");
+  const [problem, setProblem] = useState(null);
+
+  async function act(path, options) {
+    setProblem(null);
+    try {
+      await request(path, options);
+      reload();
+      return true;
+    } catch (failure) {
+      if (failure.status === 401) onExpired();
+      else setProblem(failure.message);
+      return false;
+    }
+  }
+
+  async function create(event) {
+    event.preventDefault();
+    if (await act("/groups", json("POST", { name }))) setName("");
+  }
+
+  const toggle = (group, userId) => {
+    const members = group.members.includes(userId)
+      ? group.members.filter((id) => id !== userId)
+      : [...group.members, userId];
+    act(`/groups/${group.id}/members`, json("PUT", { user_ids: members }));
+  };
+
+  return (
+    <section aria-labelledby="groups-heading">
+      <h2 id="groups-heading">Groups</h2>
+      <p className="muted">
+        Put people in groups such as HR or Finance, then choose on the Documents page which
+        groups can read a document. Documents not limited to a group are open to everyone.
+      </p>
+      <form className="filters" onSubmit={create}>
+        <label>
+          <span>New group</span>
+          <input value={name} maxLength={80} placeholder="e.g. HR" onChange={(event) => setName(event.target.value)} />
+        </label>
+        <button className="button" type="submit" disabled={!name.trim()}>Create group</button>
+      </form>
+      {problem && <p className="error-text" role="alert">{problem}</p>}
+
+      {!groups ? (
+        <Loading error={error} reload={reload} />
+      ) : groups.length === 0 ? (
+        <p className="empty">No groups yet.</p>
+      ) : (
+        <ul className="log">
+          {groups.map((group) => (
+            <li key={group.id}>
+              <p className="log-title">{group.name}</p>
+              <p className="log-meta">
+                <span>{group.members.length} {group.members.length === 1 ? "person" : "people"}</span>
+                <span>
+                  {group.documents.length
+                    ? `Can read ${group.documents.length} limited ${group.documents.length === 1 ? "document" : "documents"}`
+                    : "No limited documents yet"}
+                </span>
+              </p>
+              <fieldset className="group-choices">
+                <legend>Members of {group.name}</legend>
+                {people.map((person) => (
+                  <label key={person.id}>
+                    <input
+                      type="checkbox"
+                      checked={group.members.includes(person.id)}
+                      onChange={() => toggle(group, person.id)}
+                    />
+                    {person.name}
+                  </label>
+                ))}
+              </fieldset>
+              <button
+                className="text-button danger"
+                onClick={() => window.confirm(`Delete the group ${group.name}?`)
+                  && act(`/groups/${group.id}`, json("DELETE"))}
+              >
+                Delete group
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

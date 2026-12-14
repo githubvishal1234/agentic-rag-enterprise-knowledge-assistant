@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { request } from "../api.js";
+import { useLoaded } from "../useLoaded.js";
 import { fileType, formatBytes, formatDate } from "../text.js";
 import { filesFromDrop, SUPPORTED, summarize } from "../uploads.js";
 
@@ -8,6 +10,9 @@ export default function Documents({
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
   const [removing, setRemoving] = useState(null);
+  const [sharing, setSharing] = useState(null);
+  // Groups, for admins: who can read each document.
+  const groups = useLoaded(canEdit ? "/groups" : null, () => {});
 
   const types = [...new Set((documents ?? []).map((doc) => fileType(doc.source)))].sort();
   // A type whose last document was removed no longer filters anything.
@@ -87,6 +92,8 @@ export default function Documents({
               <DocumentTable
                 documents={shown}
                 canEdit={canEdit}
+                groups={groups.data ?? []}
+                onShare={setSharing}
                 onPreview={onPreview}
                 onRemove={setRemoving}
               />
@@ -94,6 +101,15 @@ export default function Documents({
           </>
         )}
       </div>
+
+      {sharing && (
+        <AccessDialog
+          document={sharing}
+          groups={groups.data ?? []}
+          onSaved={onReload}
+          onClose={() => setSharing(null)}
+        />
+      )}
 
       {removing && (
         <RemoveDialog
@@ -106,7 +122,13 @@ export default function Documents({
   );
 }
 
-function DocumentTable({ documents, canEdit, onPreview, onRemove }) {
+function readers(doc, groups) {
+  if (!doc.groups?.length) return "Everyone";
+  const names = groups.filter((group) => doc.groups.includes(group.id)).map((group) => group.name);
+  return names.length ? names.join(", ") : "Some groups";
+}
+
+function DocumentTable({ documents, canEdit, groups, onShare, onPreview, onRemove }) {
   return (
     <table className="document-table">
       <thead>
@@ -117,6 +139,7 @@ function DocumentTable({ documents, canEdit, onPreview, onRemove }) {
           <th scope="col" className="number">Passages</th>
           <th scope="col" className="number">Tables</th>
           <th scope="col">Added</th>
+          {canEdit && <th scope="col">Who can read</th>}
           {canEdit && <th scope="col"><span className="visually-hidden">Actions</span></th>}
         </tr>
       </thead>
@@ -133,6 +156,17 @@ function DocumentTable({ documents, canEdit, onPreview, onRemove }) {
             <td data-label="Passages" className="number">{doc.chunks}</td>
             <td data-label="Tables" className="number">{doc.tables || ""}</td>
             <td data-label="Added">{formatDate(doc.uploaded_at)}</td>
+            {canEdit && (
+              <td data-label="Who can read">
+                <button
+                  className="text-button"
+                  aria-label={`Who can read ${doc.source}: ${readers(doc, groups)}. Change`}
+                  onClick={() => onShare(doc)}
+                >
+                  {readers(doc, groups)}
+                </button>
+              </td>
+            )}
             {canEdit && (
               <td className="actions">
                 <button
@@ -329,6 +363,68 @@ function RemoveDialog({ source, onRemove, onClose }) {
         <button className="button danger" onClick={confirm} disabled={busy}>
           {busy ? "Removing…" : "Remove document"}
         </button>
+      </div>
+    </dialog>
+  );
+}
+
+function AccessDialog({ document: doc, groups, onSaved, onClose }) {
+  const dialog = useRef(null);
+  const [chosen, setChosen] = useState(doc.groups ?? []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    dialog.current.showModal();
+  }, []);
+
+  const toggle = (id) =>
+    setChosen((current) => (current.includes(id) ? current.filter((g) => g !== id) : [...current, id]));
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await request(`/documents/${encodeURIComponent(doc.source)}/access`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ group_ids: chosen }),
+      });
+      await onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="access-title">
+      <h2 id="access-title">Who can read {doc.source}?</h2>
+      <p>
+        Admins and owners can always read every document. Choose groups to keep it from
+        everyone else; choose none to let everyone in the company read it.
+      </p>
+      {groups.length === 0 ? (
+        <p className="muted">There are no groups yet. Create them on the <a href="#/team">Team</a> page.</p>
+      ) : (
+        <fieldset className="group-choices">
+          <legend>Only these groups</legend>
+          {groups.map((group) => (
+            <label key={group.id}>
+              <input type="checkbox" checked={chosen.includes(group.id)} onChange={() => toggle(group.id)} />
+              {group.name}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <p className="muted" role="status">
+        {chosen.length ? "Only admins and the chosen groups will see it." : "Everyone in the company will see it."}
+      </p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button className="button" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="button primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</button>
       </div>
     </dialog>
   );
