@@ -112,27 +112,23 @@ The single most important phase. Without numbers, the project is a demo.
   platform's secret environment variables; turn on sign-in or rate limits
   so strangers can't run up your API bill.
   Done when: a public URL works and is linked at the top of the README.
-- [ ] **Add per-IP rate limiting** before going public (for example
-  `slowapi`), especially on `/chat`, `/chat/stream` and `/login`.
-  Files: `backend/app/main.py`, `backend/app/core/auth.py`.
+- [x] **Rate limiting**: questions per person, and sign-in lockout per
+  address (`backend/app/core/security.py`).
 
 ## Phase 3: Production engineering (8.5 → 9)
 
 What separates "it works on my laptop" from "I'd run this for a company".
 
-- [ ] **Tracing and cost tracking.** Record every request: searches made,
+- [ ] **Tracing and cost tracking.** Tokens, time and tools per question are
+  recorded and shown (Dashboard, Admin); full traces and cost are not. Record every request: searches made,
   model calls, tokens, cost and latency. Use Langfuse (open source,
   self-hostable), LangSmith or OpenTelemetry.
   Files: add a LangChain callback handler (or Langfuse's LangChain integration) in `llm.get_chat_model()` and
   `rag_agent.py` (`call_model`).
   Done when: you can open a dashboard and see any conversation's full
   trace and its cost.
-- [ ] **Answer feedback.** Thumbs up/down under each answer, stored with
-  the question, answer and citations.
-  Files: new `POST /feedback` endpoint in `main.py` (SQLite table next to
-  conversations), buttons in `frontend/src/App.jsx` (`Answer` component).
-  Done when: thumbs-down answers can be exported and turned into new eval
-  cases. This closes the improvement loop: real failures become tests.
+- [x] **Answer feedback.** Yes/No with a comment under each answer, listed
+  on the Admin page. Still to do: turn answers rated wrong into eval cases.
 - [ ] **Answer quality check in CI.** Run a 10-question slice of the
   answer eval on pull requests and fail if the pass rate drops.
   Files: `.github/workflows/ci.yml`, store the provider key as a GitHub
@@ -178,9 +174,8 @@ What shows expertise rather than tutorial-following.
 - [ ] **Cost optimization.** Turn on prompt caching for the system prompt
   and tools (Claude), route simple questions to a cheaper model, and report
   the measured cost per question before and after.
-- [ ] **Better document handling.** OCR for scanned PDFs, extracting tables
-  from Word files (`document_loader.py` currently skips them), and
-  incremental re-indexing when a document changes.
+- [ ] **Better document handling.** OCR for scanned PDFs, PDF tables without ruling lines, and
+  incremental re-indexing when a document changes. (Word tables are done.)
 - [ ] **Write it up.** A blog post or `docs/CASE_STUDY.md` (1,500-2,500
   words): the problem, architecture, the eval, what you tried, what
   worked, what didn't, the numbers. You already have one real story: hybrid
@@ -198,16 +193,15 @@ What shows expertise rather than tutorial-following.
 
 - [x] gpt-oss cites with full-width brackets `【file#chunk】`; the parser now
   accepts them (test in `backend/tests/test_llm.py`).
-- [ ] The agent over-investigates unanswerable questions: 7 tool calls and
+- [x] The agent over-investigates unanswerable questions: 7 tool calls and
   about 12,849 tokens before declining each of the 5, versus about
   1,595 for answerable ones (full 31-question run). Tried a prompt rule
   (v2: "stop after two differently worded searches find nothing"): **no
   effect**. gpt-oss ignored it (7 tool calls, 14.2K tokens, and it hit the
   round cap), so it was reverted; see
-  `.claude/hillclimb/answers/v2/change.md`. Next: enforce it in code, e.g.
-  route to the answer step after N search rounds that produced no cited
-  passage, and re-measure all 5 unanswerable questions (needs a fresh Groq
-  daily token budget).
+  `.claude/hillclimb/answers/v2/change.md`. Fixed in code (v3, December
+  2026): searching and reading stop after 3 rounds. 31/31 kept, a third fewer
+  tokens on these questions.
 - [ ] Groq's free tier limits tokens per minute *and per day*: one full
   agent eval (~90K tokens) plus testing used the daily budget. Run evals
   with `--concurrency 1`, one variant per day, or use a paid tier.
@@ -218,14 +212,24 @@ What shows expertise rather than tutorial-following.
   documents, questions needing two documents and a calculation, vague
   questions) and real documents, so improvements become measurable.
 
+## Findings from the transformation (December 2026)
+
+- [ ] The model sometimes answers without citing (seen on a conflicting-policy
+  question and on one of 12 accounts questions). The app now says so; structured
+  citations (below) would be the real fix.
+- [ ] Accounts: follow-ups such as "and for April?" may not trigger the rule that
+  statements come from `financial_statement`, and accounts are classified by
+  English names. Test with real exports.
+- [ ] In a mixed set of documents an unanswerable question cost 13K tokens, more
+  than in the eval, because the table tools are offered too.
+
 ## Small fixes worth doing along the way
 
 These are known gaps (see `docs/FRD_Enterprise_Knowledge_Assistant.docx`, section 10):
 
-- [ ] Dark mode for the web app (`frontend/src/styles.css`: add tokens under
+- [ ] Dark mode for the web app (`frontend/src/styles/tokens.css`: add tokens under
   `@media (prefers-color-scheme: dark)`).
-- [ ] A test for upload path safety (filenames like `../x.txt`), so FR-05
-  in the FRD can move from Built to Tested.
+- [x] A test for upload path safety (filenames like `../x.txt`).
 - [ ] Structured citations: instead of parsing `[file#chunk]` keys from the
   text, have the model return citations through structured output and
   compare citation accuracy on the eval.

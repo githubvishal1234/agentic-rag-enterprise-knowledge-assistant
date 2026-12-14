@@ -1,0 +1,9 @@
+Solvane Foods (fictional test data)
+Payroll calendar, July to September 2025
+
+July 2025: changes due 20 July, salaries paid 31 July.
+August 2025: changes due 20 August, salaries paid 29 August.
+September 2025: changes due 20 September, salaries paid 30 September.
+
+PF and TDS for each month are deposited by the 7th of the next month.
+Payroll questions go to the Payroll Officer in Finance.

@@ -47,6 +47,14 @@ def test_parse_citations_spaces_inside_brackets():
     assert [c["source"] for c in citations] == ["leave.txt", "it.pdf"]
 
 
+def test_parse_citations_with_invisible_characters():
+    # Real gpt-oss output: a zero-width space inside the brackets.
+    answer, citations, _ = llm.parse_citations("Net pay is 84,280 [\u200bleave.txt#0].", PASSAGES)
+
+    assert answer == "Net pay is 84,280."
+    assert [c["source"] for c in citations] == ["leave.txt"]
+
+
 def test_parse_citations_drops_cited_tool_names():
     # Real gpt-oss output: it "cited" the calculator like a document.
     answer, citations, _ = llm.parse_citations(

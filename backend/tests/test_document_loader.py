@@ -21,7 +21,7 @@ def test_missing_file(tmp_path):
 
 
 def test_unsupported_file_type(tmp_path):
-    path = tmp_path / "data.csv"
+    path = tmp_path / "data.json"
     path.write_text("a,b", encoding="utf-8")
 
     with pytest.raises(ValueError):

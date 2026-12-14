@@ -1,5 +1,6 @@
 import pytest
 
+from app.models.document import Document, search_text
 from app.services.ingestion import ingest_file
 from app.services.vector_store import FaissVectorStore
 
@@ -81,7 +82,8 @@ def test_remove_source(all_samples_store):
     results = all_samples_store.hybrid_search("annual leave", k=4)
     assert all(r["metadata"]["source"] != "company_it_policy.txt" for r in results)
     assert "leave" in results[0]["text"].lower()
-    top = all_samples_store.similarity_search(results[0]["text"], k=1)[0]
+    stored = Document(page_content=results[0]["text"], metadata=results[0]["metadata"])
+    top = all_samples_store.similarity_search(search_text(stored), k=1)[0]
     assert top["score"] > 0.99
 
 
@@ -93,3 +95,20 @@ def test_remove_last_source_empties_store(docs_dir, embedding_service):
 
     assert store.index is None
     assert store.hybrid_search("VPN") == []
+
+
+def test_chunks_are_found_by_their_file_name(embedding_service):
+    # The second chunk of the notes never says "Operations"; the file name does.
+    store = FaissVectorStore(embedding_service)
+    store.add_documents([
+        Document(page_content=text, metadata={"source": source, "chunk_id": n})
+        for source, n, text in [
+            ("operations_payroll_notes.txt", 0, "Department head: Harbir Gill"),
+            ("operations_payroll_notes.txt", 1, "Overtime: 256 hours for the festival run."),
+            ("sales_payroll_notes.txt", 1, "Overtime: this department is not eligible."),
+        ]
+    ])
+
+    [best] = store.hybrid_search("Operations overtime", k=1)
+    assert (best["metadata"]["source"], best["metadata"]["chunk_id"]) == ("operations_payroll_notes.txt", 1)
+    assert best["text"] == "Overtime: 256 hours for the festival run."

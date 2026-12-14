@@ -18,6 +18,8 @@ __pycache__/
 data/documents/
 data/vectorstore/
 data/conversations.sqlite*
+data/app.sqlite*
+data/tables.sqlite*
 
 # Test/cache
 .pytest_cache/

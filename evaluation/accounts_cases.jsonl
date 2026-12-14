@@ -1,0 +1,12 @@
+{"id": "total-rent", "question": "What is the total rent in the Northwind general ledger?", "numbers": [50000], "source": "general_ledger.csv"}
+{"id": "balance-sheet", "question": "Prepare the balance sheet of Northwind Traders from the general ledger.", "numbers": [611200.25, 70000.50, 541199.75], "source": "general_ledger.csv"}
+{"id": "pnl-may", "question": "Give me the profit and loss for May 2025 from the general ledger.", "numbers": [1200.25, 65000, 63799.75], "source": "general_ledger.csv"}
+{"id": "pnl-april", "question": "What was Northwind's net profit in April 2025, from the general ledger?", "numbers": [104999.50], "source": "general_ledger.csv"}
+{"id": "biggest-payment", "question": "In the general ledger, what is the largest single amount credited to Bank, and what was it for?", "numbers": [120000], "source": "general_ledger.csv"}
+{"id": "kestrel-margin", "question": "What are the net profit and net profit margin of Kestrel Foods?", "numbers": [39000, 12.58], "source": "kestrel_trial_balance.xlsx"}
+{"id": "kestrel-current-ratio", "question": "What is the current ratio of Kestrel Foods?", "numbers": [3.08], "source": "kestrel_trial_balance.xlsx"}
+{"id": "kestrel-loan", "question": "If Kestrel Foods repays its term loan over 24 months at 1% interest per month, what is each payment?", "numbers": [4236.61], "source": "kestrel_trial_balance.xlsx"}
+{"id": "payroll-net", "question": "What is the total net pay in the payroll register from April to June 2025?", "numbers": [1004220], "source": "payslips.csv"}
+{"id": "payroll-department", "question": "Which department had the highest gross pay in the payroll register, and how much was it?", "numbers": [500400], "source": "payslips.csv"}
+{"id": "payroll-month", "question": "What was the total net pay for each month in the payroll register?", "numbers": [328740, 346740], "source": "payslips.csv"}
+{"id": "payroll-average", "question": "What is the average monthly TDS per employee in the payroll register?", "numbers": [6801.11], "source": "payslips.csv"}

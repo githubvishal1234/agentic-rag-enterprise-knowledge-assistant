@@ -1,0 +1,7 @@
+Solvane Foods (fictional test data)
+Marketing - payroll notes, July to September 2025
+Department head: Rukmini Sen
+
+Headcount: 4 people were paid during the quarter.
+Bonus: no bonus was paid to this department in the quarter.
+Overtime: this department is not eligible for overtime pay.

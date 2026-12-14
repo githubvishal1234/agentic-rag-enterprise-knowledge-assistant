@@ -23,6 +23,7 @@ class ScriptedModel(BaseChatModel):
     replies: list = Field(default_factory=list)
     requests: list = Field(default_factory=list)
     bound_tools: list = Field(default_factory=list)
+    tools_per_request: list = Field(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
@@ -34,10 +35,12 @@ class ScriptedModel(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.requests.append(messages)
+        self.tools_per_request.append(self.bound_tools)
         return ChatResult(generations=[ChatGeneration(message=self.replies.pop(0))])
 
     def _stream(self, messages, stop=None, run_manager=None, **kwargs):
         self.requests.append(messages)
+        self.tools_per_request.append(self.bound_tools)
         reply = self.replies.pop(0)
 
         words = reply.content.split(" ") if reply.content else []
@@ -62,7 +65,12 @@ def calls(*specs):
 @pytest.fixture
 def model(monkeypatch):
     scripted = ScriptedModel()
-    monkeypatch.setattr(llm, "get_chat_model", lambda: scripted)
+
+    def fresh():
+        scripted.bound_tools = []  # as a new model: no tools until bound
+        return scripted
+
+    monkeypatch.setattr(llm, "get_chat_model", fresh)
     return scripted
 
 
@@ -170,6 +178,19 @@ def test_conversation_memory(agent, model):
     assert [m.type for m in model.requests[2]] == ["system", "human"]
 
 
+def test_the_last_round_answers_from_what_was_found(agent, model):
+    model.replies = [
+        *(calls(("search_documents", {"query": f"try {n}"})) for n in range(rag_agent.MAX_TOOL_ROUNDS)),
+        AIMessage("Partly: found A, could not check B."),
+    ]
+
+    result = ask(agent, "A and B?")
+
+    assert result["answer"] == "Partly: found A, could not check B."
+    assert [bool(tools) for tools in model.tools_per_request] == [True] * rag_agent.MAX_TOOL_ROUNDS + [False]
+    assert rag_agent.FINAL_ROUND_PROMPT in model.requests[-1][0].content
+
+
 def test_endless_tool_calls_end_the_turn_cleanly(agent, model):
     model.replies = [
         calls(("search_documents", {"query": f"try {n}"}))
@@ -181,6 +202,13 @@ def test_endless_tool_calls_end_the_turn_cleanly(agent, model):
     assert result["answer"] == rag_agent.GAVE_UP_ANSWER
     assert len(result["tool_calls"]) == rag_agent.MAX_TOOL_ROUNDS + 1
 
+    # Near the limit the model is told to answer with what it has.
+    told = [rag_agent.WRAP_UP_PROMPT in request[0].content for request in model.requests]
+    assert told == [rag_agent.MAX_LOOKUP_ROUNDS <= n < rag_agent.MAX_TOOL_ROUNDS for n in range(rag_agent.MAX_TOOL_ROUNDS + 1)]
+    # And the tools stop looking things up.
+    stopped = [m.content == rag_agent.LOOKUPS_USED for m in tool_messages(model.requests[-1])]
+    assert stopped == [n >= rag_agent.MAX_LOOKUP_ROUNDS for n in range(rag_agent.MAX_TOOL_ROUNDS)]
+
     # The thread still works and every tool call has a result.
     model.replies = [AIMessage("Fine now.")]
     assert ask(agent, "Something simple?")["answer"] == "Fine now."
@@ -189,6 +217,19 @@ def test_endless_tool_calls_end_the_turn_cleanly(agent, model):
     call_ids = {c["id"] for m in history if isinstance(m, AIMessage) for c in m.tool_calls}
     result_ids = {m.tool_call_id for m in history if isinstance(m, ToolMessage)}
     assert call_ids == result_ids
+
+
+def test_answers_without_citations_say_what_was_looked_at(agent, model):
+    search = ("search_documents", {"query": "laptop"})
+    model.replies = [calls(search), AIMessage("Lock your laptop.")]
+    result = ask(agent, "Laptop rules?", "a")
+    assert result["citations"] == []
+    assert [d["source"] for d in result["looked_at"]] == ["company_it_policy.txt"]
+
+    model.replies = [calls(search), AIMessage("I could not find that in the documents.")]
+    assert ask(agent, "Dogs?", "b")["looked_at"] == []
+    model.replies = [AIMessage("Hello!")]
+    assert ask(agent, "Hi", "c")["looked_at"] == []
 
 
 def test_empty_reply_becomes_a_message(agent, model):
@@ -281,7 +322,7 @@ def test_chat_stream_reports_llm_errors(client, monkeypatch):
     events = stream_events(client, {"message": "Hi"})
 
     assert events[-1]["type"] == "error"
-    assert "LLM request failed" in events[-1]["detail"]
+    assert "can't be reached" in events[-1]["detail"]
 
 
 # --- A real LangChain provider class over a mocked HTTP API -----------------

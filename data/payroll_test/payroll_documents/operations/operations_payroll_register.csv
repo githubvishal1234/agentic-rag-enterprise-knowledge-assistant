@@ -1,0 +1,29 @@
+Solvane Foods (fictional test data) - Operations payroll register,,,,,,,,,,,,,,
+"July to September 2025, amounts in Rs.",,,,,,,,,,,,,,
+,,,,,,,,,,,,,,
+Month,Employee ID,Employee Name,Designation,Department,Basic,HRA,Allowances,Overtime,Bonus,Gross Pay,PF,Professional Tax,TDS,Net Pay
+July 2025,SF-OPS-01,Harbir Gill,Plant Manager,Operations,98000,39200,9800,0,0,147000,11760,200,14700,120340
+August 2025,SF-OPS-01,Harbir Gill,Plant Manager,Operations,98000,39200,9800,0,0,147000,11760,200,14700,120340
+September 2025,SF-OPS-01,Harbir Gill,Plant Manager,Operations,98000,39200,9800,0,4900,151900,11760,200,22785,117155
+July 2025,SF-OPS-02,Mohit Fernandes,Shift Supervisor,Operations,46000,18400,4600,8840,0,77840,5520,200,3892,68228
+August 2025,SF-OPS-02,Mohit Fernandes,Shift Supervisor,Operations,46000,18400,4600,7072,0,76072,5520,200,3804,66548
+September 2025,SF-OPS-02,Mohit Fernandes,Shift Supervisor,Operations,46000,18400,4600,5304,2300,76604,5520,200,3830,67054
+July 2025,SF-OPS-03,Tanvi Patil,Shift Supervisor,Operations,45000,18000,4500,4330,0,71830,5400,200,3592,62638
+August 2025,SF-OPS-03,Tanvi Patil,Shift Supervisor,Operations,45000,18000,4500,6928,0,74428,5400,200,3721,65107
+September 2025,SF-OPS-03,Tanvi Patil,Shift Supervisor,Operations,45000,18000,4500,5196,2250,74946,5400,200,3747,65599
+July 2025,SF-OPS-04,Dinesh Oommen,Machine Operator,Operations,26000,10400,2600,0,0,39000,3120,200,0,35680
+August 2025,SF-OPS-04,Dinesh Oommen,Machine Operator,Operations,26000,10400,2600,5000,0,44000,3120,200,0,40680
+September 2025,SF-OPS-04,Dinesh Oommen,Machine Operator,Operations,26000,10400,2600,2000,1300,42300,3120,200,0,38980
+July 2025,SF-OPS-05,Naveen Nambiar,Machine Operator,Operations,25000,10000,2500,4800,0,42300,3000,200,0,39100
+August 2025,SF-OPS-05,Naveen Nambiar,Machine Operator,Operations,25000,10000,2500,2880,0,40380,3000,200,0,37180
+September 2025,SF-OPS-05,Naveen Nambiar,Machine Operator,Operations,25000,10000,2500,4800,1250,43550,3000,200,0,40350
+July 2025,SF-OPS-06,Charu Shetty,Machine Operator,Operations,25000,10000,2500,1440,0,38940,3000,200,0,35740
+August 2025,SF-OPS-06,Charu Shetty,Machine Operator,Operations,25000,10000,2500,1920,0,39420,3000,200,0,36220
+September 2025,SF-OPS-06,Charu Shetty,Machine Operator,Operations,25000,10000,2500,1440,1250,40190,3000,200,0,36990
+July 2025,SF-OPS-07,Ritika Mistry,Packing Operator,Operations,22000,8800,2200,2544,0,35544,2640,200,0,32704
+August 2025,SF-OPS-07,Ritika Mistry,Packing Operator,Operations,22000,8800,2200,2544,0,35544,2640,200,0,32704
+September 2025,SF-OPS-07,Ritika Mistry,Packing Operator,Operations,22000,8800,2200,2544,1100,36644,2640,200,0,33804
+July 2025,SF-OPS-08,Gauri Wagle,Packing Operator,Operations,22000,8800,2200,1696,0,34696,2640,200,0,31856
+August 2025,SF-OPS-08,Gauri Wagle,Packing Operator,Operations,22000,8800,2200,1272,0,34272,2640,200,0,31432
+September 2025,SF-OPS-08,Gauri Wagle,Packing Operator,Operations,22000,8800,2200,4240,1100,38340,2640,200,0,35500
+Total,,,,,927000,370800,92700,76790,15450,1482740,111240,4800,74771,1291929

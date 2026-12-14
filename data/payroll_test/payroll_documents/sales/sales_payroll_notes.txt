@@ -1,0 +1,8 @@
+Solvane Foods (fictional test data)
+Sales - payroll notes, July to September 2025
+Department head: Meher Daruwala
+
+Headcount: 6 people were paid during the quarter.
+Bonus: Meher Daruwala approved a one-time bonus of 20 percent of basic pay, paid in September 2025, for the quarter's sales target being passed by 8 percent.
+Overtime: this department is not eligible for overtime pay.
+Joiner: Pallavi Mistry (SF-SAL-06) joined on 1 August 2025, so there is no July pay.

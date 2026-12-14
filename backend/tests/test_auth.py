@@ -3,8 +3,8 @@ import pytest
 
 @pytest.fixture
 def secured(client, monkeypatch):
-    monkeypatch.setenv("POLICY_DESK_PASSWORD", "employee-pass")
-    monkeypatch.setenv("POLICY_DESK_ADMIN_PASSWORD", "admin-pass")
+    monkeypatch.setenv("ASSISTANT_PASSWORD", "employee-pass")
+    monkeypatch.setenv("ASSISTANT_ADMIN_PASSWORD", "admin-pass")
     return client
 
 
@@ -55,7 +55,7 @@ def test_admin_can_change_documents_and_sign_out(secured, docs_dir):
 
 def test_session_ends_when_password_changes(secured, monkeypatch):
     secured.post("/login", json={"password": "employee-pass"})
-    monkeypatch.delenv("POLICY_DESK_PASSWORD")
+    monkeypatch.delenv("ASSISTANT_PASSWORD")
 
     # Only the admin password is left, so the old "user" session is invalid.
     assert secured.get("/documents").status_code == 401

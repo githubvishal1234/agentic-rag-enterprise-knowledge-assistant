@@ -15,6 +15,10 @@ export default defineConfig({
       "/logout": api,
       "/documents": api,
       "/ingest": api,
+      "/feedback": api,
+      "/stats": api,
+      "/settings": api,
+      "/admin": api,
       "/chat": api, // also /chat/<thread_id> for history
     },
   },

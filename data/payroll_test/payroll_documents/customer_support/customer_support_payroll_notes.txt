@@ -1,0 +1,11 @@
+Solvane Foods (fictional test data)
+Customer Support - payroll notes, July to September 2025
+Department head: Nandini Rao
+
+Headcount: 5 people were paid during the quarter.
+Bonus: no bonus was paid to this department in the quarter.
+Overtime: 106 hours were approved in the quarter, because of extended support hours during the app launch. The department head does not receive overtime.
+  July 2025: 30 hours
+  August 2025: 36 hours
+  September 2025: 40 hours
+Leaver: Deepak Lobo (SF-SUP-05) left on 31 August 2025. Final settlement is still pending and is not in the register.

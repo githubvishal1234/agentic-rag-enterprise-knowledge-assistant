@@ -41,7 +41,7 @@ SEPARATOR = re.compile(r"[,，]")
 # Models sometimes "cite" a tool like a document: [calculate]. Not a source,
 # so it is removed from the answer.
 TOOL_CITATION = re.compile(
-    r"\s*[\[【](?:calculate|search_documents|read_document|list_documents)[\]】]"
+    r"\s*[\[【](?:calculate|search_documents|read_document|list_documents|list_tables|query_table|financial_statement)(?::[^\]】]*)?[\]】]"
 )
 
 
@@ -80,6 +80,8 @@ def get_chat_model() -> BaseChatModel:
         api_key=openai_api_key() or "not-needed",
         base_url=os.environ.get("LLM_BASE_URL") or None,
         timeout=180,
+        # Streams only report token use when asked to.
+        stream_usage=True,
     )
 
 
@@ -90,6 +92,8 @@ def citation_key(metadata: dict) -> str:
 def chunk_title(metadata: dict) -> str:
     title = metadata["source"]
 
+    if "sheet" in metadata:
+        title += f", {metadata['sheet']}"
     if "page" in metadata:
         title += f", page {metadata['page']}"
 
@@ -115,7 +119,8 @@ def parse_citations(text: str, passages: dict[str, dict]) -> tuple[str, list[dic
     Unknown keys are dropped.
     """
 
-    text = TOOL_CITATION.sub("", text)
+    # Models sometimes put invisible characters inside a key: [\u200bfile.pdf#0].
+    text = TOOL_CITATION.sub("", re.sub("[\u200b-\u200d\u2060\ufeff]", "", text))
     citations: list[dict] = []
     segments: list[dict] = []
     position = 0
