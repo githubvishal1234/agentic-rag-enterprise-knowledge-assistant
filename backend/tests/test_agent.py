@@ -361,3 +361,15 @@ def test_chat_openai_provider_end_to_end(agent, store, monkeypatch):
     roles = [m["role"] for m in requests[1]["messages"]]
     assert roles == ["system", "user", "assistant", "tool"]
     assert f"[{key}]" in requests[1]["messages"][3]["content"]
+
+
+def test_answers_flag_figures_nothing_supports(agent, model):
+    model.replies = [
+        calls(("calculate", {"expression": "1200 + 300"})),
+        AIMessage("The total is 1,500, and with the bonus it comes to 2,750."),
+    ]
+    result = ask(agent, "Total of 1,200 and 300?")
+    assert result["unchecked_figures"] == ["2,750"]
+
+    model.replies = [AIMessage("No figures here.")]
+    assert ask(agent, "Hi")["unchecked_figures"] == []

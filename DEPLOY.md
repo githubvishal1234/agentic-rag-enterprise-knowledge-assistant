@@ -159,8 +159,8 @@ persistent disk; without one, every upload is lost at each restart or deploy.
 6. Set **Health Check Path** to `/health`.
 7. Create the service. The first build takes about 10 minutes.
 
-Render redeploys when you push to `main`. Each deploy restarts the app, so
-uploads that are still queued at that moment need adding again.
+Render redeploys when you push to `main`. Uploads still queued during a
+deploy are picked up again when the app starts.
 
 Other hosts that run a Dockerfile with a persistent volume (Railway, Fly.io,
 Azure Container Apps with Azure Files) work the same way: port 8000, a
@@ -195,6 +195,8 @@ colleagues from the *Team* page; see [RUNNING.md, section 6](RUNNING.md#6-accoun
 | `ASSISTANT_PRODUCT_NAME` | Your product's name on the sign-in page and browser tab. |
 | `ASSISTANT_OPERATOR_EMAILS` | Your email (comma-separated for several): the Operator page with every company's usage, plans, suspension and deletion. |
 | `ASSISTANT_DEFAULT_MAX_USERS`, `_MAX_DOCUMENTS`, `_MAX_QUESTIONS_MONTH` | Limits for companies that sign up themselves, e.g. a trial. Change any company's limits on the Operator page. |
+| `ASSISTANT_SMTP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_FROM` | Optional email provider for invitations and reset links. |
+| `ASSISTANT_PUBLIC_URL` | The site's address, e.g. `https://assistant.example.com`; needed for email links. |
 | `ASSISTANT_SECRET` | Long random text that signs session cookies. Without it, everyone is signed out on every restart. |
 | `ASSISTANT_HTTPS_ONLY=1` | Cookies are only sent over HTTPS. Set it whenever the site uses HTTPS. |
 | `ASSISTANT_QUESTIONS_PER_MINUTE` | Questions per person per minute. Default 20. |
@@ -232,8 +234,8 @@ docker stop knowledge-assistant && docker rm knowledge-assistant
 ```
 
 Then run the `docker run` command from [2.4](#24-start-the-app) again. The
-volume keeps all data. Wait until uploads on the Documents page have finished
-before updating: files still waiting in the queue are dropped on restart.
+volume keeps all data. Uploads still waiting in the queue are picked up again
+when the app starts.
 
 **Back up** the data volume, for example daily with cron:
 
@@ -268,12 +270,14 @@ use, failed uploads and ratings.
   would need PostgreSQL and a shared vector database.
 - **New uploads are open to the whole company.** Limit sensitive files, such
   as payslips, to a group on the *Documents* page straight after adding them.
-- **No emails are sent.** Admins copy invitation and password reset links and
-  send them.
+- **Email is optional.** Without SMTP settings, admins copy invitation and
+  password reset links and send them. With them, the app emails links and
+  offers *Forgot your password?*. Set `ASSISTANT_PUBLIC_URL` to the site's
+  address: links in emails are built from it.
 - **No online payments.** Set each company's plan and limits on the Operator
   page and invoice them yourself; suspend a company that doesn't pay.
-- **Conversations are never deleted** automatically. Remove the volume's
-  `workspaces/<id>/conversations.sqlite` if you need to clear them.
+- **Conversations are kept until deleted** unless a company's admin sets a
+  period in *Settings*.
 - **Scanned PDFs, PDF tables without ruling lines and `.xls` files** are not
   read as tables.
 - **Check figures before relying on them.** The app shows how each figure was

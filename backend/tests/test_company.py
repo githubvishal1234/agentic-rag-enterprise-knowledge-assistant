@@ -34,7 +34,10 @@ def test_export(client, model):  # noqa: F811
     response = client.get("/account/export")
     assert response.headers["content-type"] == "application/zip"
     archive = zipfile.ZipFile(io.BytesIO(response.content))
-    assert sorted(archive.namelist()) == ["company.json", "conversations.json", "documents/policy.txt", "questions.csv"]
+    assert sorted(archive.namelist()) == [
+        "changes.csv", "company.json", "conversations.json", "documents/policy.txt", "questions.csv",
+    ]
+    assert "Created the group HR" in archive.read("changes.csv").decode()
     assert archive.read("documents/policy.txt") == b"Leave is 22 days."
 
     company = json.loads(archive.read("company.json"))
@@ -87,3 +90,49 @@ def test_the_operator_can_delete_a_company_but_not_their_own(globex, client, mon
     assert globex.request("DELETE", f"/operator/workspaces/{own_id}", json={"company": "Northwind"}).status_code == 403
     assert client.request("DELETE", f"/operator/workspaces/{globex_id}", json={"company": "Globex"}).status_code == 200
     assert [c["name"] for c in client.get("/operator/workspaces").json()] == ["Northwind"]
+
+
+def test_old_conversations_are_deleted_after_the_retention_period(client, model):  # noqa: F811
+    import sqlite3
+    import time
+
+    model.replies = [AIMessage("Old answer."), AIMessage("New answer.")]
+    old = client.post("/chat", json={"message": "Old question"}).json()["thread_id"]
+    new = client.post("/chat", json={"message": "New question"}).json()["thread_id"]
+    state = workspace_of(client)
+    long_ago = time.time() - 40 * 86400
+    with sqlite3.connect(state.activity.path) as db:
+        db.execute("UPDATE conversations SET at = ? WHERE thread_id = ?", (long_ago, old))
+        db.execute("UPDATE queries SET at = ? WHERE thread_id = ?", (long_ago, old))
+
+    member = join(client)
+    assert member.put("/account/retention", json={"days": 30}).status_code == 403
+    assert client.put("/account/retention", json={"days": 0}).status_code == 422
+    assert client.put("/account/retention", json={"days": 30}).json() == {"days": 30, "deleted": 1}
+
+    assert client.get(f"/chat/{old}").status_code == 404
+    assert not state.agent.get_state({"configurable": {"thread_id": old}}).values.get("messages")
+    assert client.get(f"/chat/{new}").status_code == 200
+    assert [q["question"] for q in client.get("/admin/queries").json()] == ["New question"]
+    assert client.get("/settings").json()["retention_days"] == 30
+    # The history of changes is kept: it's the security record.
+    assert any("deleted after 30 days" in c["action"] for c in client.get("/admin/changes").json())
+
+    assert client.put("/account/retention", json={"days": None}).json() == {"days": None, "deleted": 0}
+
+
+def test_retention_runs_daily_when_the_company_uses_the_app(client, model):  # noqa: F811
+    import sqlite3
+    import time
+
+    model.replies = [AIMessage("Old answer.")]
+    old = client.post("/chat", json={"message": "Old question"}).json()["thread_id"]
+    state = workspace_of(client)
+    company = client.get("/me").json()["workspace"]["id"]
+    main.app.state.platform.set_retention(company, 7)
+    with sqlite3.connect(state.activity.path) as db:
+        db.execute("UPDATE conversations SET at = ?", (time.time() - 10 * 86400,))
+        db.execute("UPDATE queries SET at = ?", (time.time() - 10 * 86400,))
+
+    main.app.state.workspaces.purged.pop(company, None)  # as if a day has passed
+    assert client.get(f"/chat/{old}").status_code == 404

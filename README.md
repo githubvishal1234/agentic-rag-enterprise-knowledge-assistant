@@ -111,8 +111,11 @@ answer is unsourced and lists the documents it looked at.
 - Running it as a service: an operator console with every company's usage,
   plan limits (people, documents, questions a month), suspension and
   deletion; password reset links; owners can export or delete their data.
+- Trust: a history of who changed what, a warning on answer figures that
+  nothing looked up supports, optional emails for invitations and forgotten
+  passwords, and conversations deleted after a set time.
 - Pluggable LLM through LangChain: Claude, OpenAI, Gemini, Groq or Ollama.
-- Docker image, GitHub Actions CI, 220 backend and 9 frontend tests.
+- Docker image, GitHub Actions CI, 248 backend and 9 frontend tests.
 - Evaluation sets for retrieval, answer quality and accounts.
 
 | Path | Contents |
@@ -234,7 +237,7 @@ reload. API: `POST /ingest/batch` (returns a job), `GET /ingest/jobs/{id}`.
 
 Limits: 50 MB per file, 100 files per request, and a zip may hold up to 2,000
 supported files and 500 MB unpacked. Files still queued when the server stops
-are dropped and need adding again.
+are picked up again when it starts.
 
 ## Activity
 

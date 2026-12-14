@@ -366,9 +366,9 @@
     grid-row: 2;
     grid-column: 1 / -1;
     display: flex;
+    flex-wrap: wrap;
     gap: 0;
     margin-inline: calc(-1 * var(--space-4));
-    overflow-x: auto;
   }
 
   .nav-count {

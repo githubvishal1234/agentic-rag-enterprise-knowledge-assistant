@@ -8,6 +8,7 @@ search, tables or answers: they are never in the same index or database.
 import logging
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 from threading import Lock
 
@@ -57,10 +58,21 @@ class Workspace:
 
         self.activity = ActivityLog(self.data_dir / "app.sqlite")
         self.agent = build_agent(self.store, self.store_lock, SqliteSaver(self.connection), self.tables)
-        self.uploads = IngestQueue(self.data_dir, self.store, self.store_lock, self.tables, self.activity)
-        self.uploads.document_limit = lambda: plan().get("max_documents")
-        if limit_access:
-            self.uploads.limit_access = limit_access
+        self.uploads = IngestQueue(
+            self.data_dir, self.store, self.store_lock, self.tables, self.activity,
+            document_limit=lambda: plan().get("max_documents"), limit_access=limit_access,
+        )
+
+    def purge(self, days: int) -> int:
+        """Delete conversations (and their questions and ratings) older than
+        `days`. Returns how many conversations were deleted."""
+
+        before = time.time() - days * 86400
+        threads = self.activity.stale_threads(before)
+        for thread_id in threads:
+            self.agent.checkpointer.delete_thread(thread_id)
+        self.activity.forget(threads, before)
+        return len(threads)
 
     def close(self) -> None:
         self.uploads.stop()
@@ -82,6 +94,8 @@ class Workspaces:
         self.platform = platform
         self.open: dict[str, Workspace] = {}
         self.lock = Lock()
+        # When each workspace last had old conversations deleted.
+        self.purged: dict[str, float] = {}
 
     def folder(self, workspace_id: str) -> Path:
         if not workspace_id.isalnum():
@@ -97,7 +111,24 @@ class Workspaces:
                     limit_access = lambda source, groups: self.platform.set_document_groups(  # noqa: E731
                         workspace_id, source, groups)
                 self.open[workspace_id] = Workspace(self.folder(workspace_id), self.embedding_service, plan, limit_access)
-            return self.open[workspace_id]
+            workspace = self.open[workspace_id]
+        self.keep_tidy(workspace_id, workspace)
+        return workspace
+
+    def keep_tidy(self, workspace_id: str, workspace: Workspace) -> None:
+        """At most once a day per workspace, delete conversations older than
+        the company's retention setting."""
+
+        if not self.platform or time.time() - self.purged.get(workspace_id, 0) < 86400:
+            return
+        self.purged[workspace_id] = time.time()
+        days = (self.platform.workspace(workspace_id) or {}).get("retention_days")
+        if days:
+            try:
+                if deleted := workspace.purge(days):
+                    logger.info("Deleted %d conversations older than %d days", deleted, days)
+            except Exception:
+                logger.exception("Could not delete old conversations")
 
     def delete(self, workspace_id: str) -> None:
         """Close a workspace and delete its folder: documents, index, logs."""

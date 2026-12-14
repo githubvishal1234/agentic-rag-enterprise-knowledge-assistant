@@ -44,6 +44,7 @@ export default function App() {
     return (
       <SignIn
         product={me.product}
+        emailEnabled={me.email_enabled}
         signupOpen={me.signup_open}
         inviteToken={tokenFor("invite")}
         resetToken={tokenFor("reset")}
@@ -82,6 +83,7 @@ export default function App() {
   return (
     <Workspace
       operator={me.operator}
+      emailEnabled={me.email_enabled}
       user={me.user}
       company={me.workspace?.name}
       brand={{ ...me.workspace, product: me.product }}

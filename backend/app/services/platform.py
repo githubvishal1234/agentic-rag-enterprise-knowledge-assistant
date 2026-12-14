@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROLES = ("owner", "admin", "member")
 PLAN_FIELDS = ("status", "plan", "max_users", "max_documents", "max_questions_month")
-WORKSPACE_FIELDS = "id, name, accent, " + ", ".join(PLAN_FIELDS)
+WORKSPACE_FIELDS = "id, name, accent, retention_days, " + ", ".join(PLAN_FIELDS)
 ADMIN_ROLES = ("owner", "admin")
 INVITE_DAYS = 7
 RESET_HOURS = 24
@@ -128,6 +128,7 @@ class Platform:
             for column, kind in [
                 ("accent", "TEXT"), ("status", "TEXT NOT NULL DEFAULT 'active'"), ("plan", "TEXT"),
                 ("max_users", "INTEGER"), ("max_documents", "INTEGER"), ("max_questions_month", "INTEGER"),
+                ("retention_days", "INTEGER"),
             ]:
                 if column not in columns:
                     db.execute(f"ALTER TABLE workspaces ADD COLUMN {column} {kind}")
@@ -173,6 +174,12 @@ class Platform:
             db.execute("DELETE FROM invites WHERE workspace_id = ?", (workspace_id,))
             db.execute("DELETE FROM users WHERE workspace_id = ?", (workspace_id,))
             db.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+
+    def set_retention(self, workspace_id: str, days: int | None) -> None:
+        """Delete conversations after this many days; None keeps them."""
+
+        with closing(self._connect()) as db, db:
+            db.execute("UPDATE workspaces SET retention_days = ? WHERE id = ?", (days, workspace_id))
 
     def set_plan(self, workspace_id: str, **changes) -> None:
         """Operator changes: status, plan name and limits (None = no limit)."""

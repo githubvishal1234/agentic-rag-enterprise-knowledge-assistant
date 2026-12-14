@@ -25,12 +25,18 @@ export default function Admin({ onExpired }) {
     <main className="page documents">
       <div className="documents-inner">
         <h1>Admin</h1>
-        <p className="lead">What people asked, how it went, and every upload. Only admins see this page.</p>
+        <p className="lead">
+          What people asked, how it went, every upload, and who changed what. Only admins see
+          this page.
+        </p>
         <div className="tabs" role="group" aria-label="View">
           <button aria-pressed={tab === "queries"} onClick={() => setTab("queries")}>Questions</button>
           <button aria-pressed={tab === "uploads"} onClick={() => setTab("uploads")}>Uploads</button>
+          <button aria-pressed={tab === "changes"} onClick={() => setTab("changes")}>Changes</button>
         </div>
-        {tab === "queries" ? <Queries onExpired={onExpired} /> : <Uploads onExpired={onExpired} />}
+        {tab === "queries" ? <Queries onExpired={onExpired} />
+          : tab === "uploads" ? <Uploads onExpired={onExpired} />
+            : <Changes onExpired={onExpired} />}
       </div>
     </main>
   );
@@ -105,6 +111,28 @@ function Uploads({ onExpired }) {
             <span>{row.seconds.toFixed(1)} s</span>
           </p>
           {row.error && <p className="error-text">{row.error}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Who changed what: people, access, documents, branding, the plan.
+function Changes({ onExpired }) {
+  const { data, error, reload } = useLoaded("/admin/changes", onExpired);
+
+  if (!data) return <Loading error={error} reload={reload} />;
+  if (data.length === 0) return <p className="empty">No changes recorded yet.</p>;
+
+  return (
+    <ul className="log">
+      {data.map((row, index) => (
+        <li key={`${row.at}-${index}`}>
+          <p className="log-title">{row.action}</p>
+          <p className="log-meta">
+            <span>{row.actor}</span>
+            <span>{when(row.at)}</span>
+          </p>
         </li>
       ))}
     </ul>

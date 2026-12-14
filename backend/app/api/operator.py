@@ -6,6 +6,7 @@ Operators are the people whose email is in ASSISTANT_OPERATOR_EMAILS.
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.audit import record
 from app.core.auth import is_operator, require_member
 from app.core.security import month_start
 from app.services.activity import ActivityLog
@@ -89,4 +90,6 @@ def change_plan(workspace_id: str, body: Plan, request: Request, me: dict = Depe
     if "status" in changes and changes["status"] is None:
         raise HTTPException(400, "Status is active or suspended")
     platform.set_plan(workspace_id, **{key: value for key, value in changes.items() if key in PLAN_FIELDS})
+    described = ", ".join(f"{key.replace('_', ' ')} {'none' if value is None else value}" for key, value in changes.items())
+    record(request, workspace_id, f"{me['email']} (service provider)", f"Changed the plan: {described}")
     return {**platform.workspace(workspace_id), "usage": usage(request, workspace_id)}

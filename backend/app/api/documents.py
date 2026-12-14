@@ -6,9 +6,18 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 
+from app.core.audit import note
 from app.core.auth import hidden_sources, is_admin, require_admin, require_member, require_user, workspace
 
 router = APIRouter()
+
+
+def note_upload(request: Request, files: list[UploadFile], group_ids: list[str]) -> None:
+    names = [Path((f.filename or "").replace("\\", "/")).name for f in files]
+    what = names[0] if len(names) == 1 else f"{len(names)} files"
+    limited = [g["name"] for g in request.app.state.platform.groups(require_member(request)["workspace_id"])
+               if g["id"] in group_ids]
+    note(request, f"Uploaded {what}" + (f", limited to {', '.join(limited)}" if limited else ""))
 
 
 def own_groups(request: Request, group_ids: list[str]) -> list[str]:
@@ -86,7 +95,9 @@ def ingest(
     group_ids, only those groups (and admins) can read it."""
 
     uploads = workspace(request).uploads
-    job = uploads.submit([file], role, own_groups(request, group_ids))
+    groups = own_groups(request, group_ids)
+    note_upload(request, [file], groups)
+    job = uploads.submit([file], role, groups)
     job["done"].wait()
     files = [entry for entry in job["files"] if entry["status"] != "unpacked"]
 
@@ -115,7 +126,9 @@ def ingest_batch(
         raise HTTPException(413, f"Send at most {MAX_FILES_PER_REQUEST} files per request")
 
     uploads = workspace(request).uploads
-    return uploads.snapshot(uploads.submit(files, role, own_groups(request, group_ids)))
+    groups = own_groups(request, group_ids)
+    note_upload(request, files, groups)
+    return uploads.snapshot(uploads.submit(files, role, groups))
 
 
 @router.get("/ingest/jobs", dependencies=[Depends(require_admin)])
@@ -156,6 +169,7 @@ def delete_document(source: str, request: Request):
         # Base name only, as in uploads, so this can't reach outside the folder.
         (state.data_dir / "documents" / Path(source).name).unlink(missing_ok=True)
 
+    note(request, f"Removed {source}")
     # A later upload with this name starts open to everyone, as uploads do.
     request.app.state.platform.set_document_groups(require_member(request)["workspace_id"], source, [])
 
