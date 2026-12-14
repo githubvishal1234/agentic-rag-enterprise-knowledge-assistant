@@ -4,11 +4,20 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 
 from app.core.auth import hidden_sources, is_admin, require_admin, require_member, require_user, workspace
 
 router = APIRouter()
+
+
+def own_groups(request: Request, group_ids: list[str]) -> list[str]:
+    """The groups, checked to be the company's own, or 400."""
+
+    mine = {g["id"] for g in request.app.state.platform.groups(require_member(request)["workspace_id"])}
+    if not set(group_ids) <= mine:
+        raise HTTPException(400, "Unknown group")
+    return sorted(set(group_ids))
 
 MAX_FILES_PER_REQUEST = 100
 
@@ -69,11 +78,15 @@ def document_chunks(source: str, request: Request):
 
 
 @router.post("/ingest")
-def ingest(file: UploadFile, request: Request, role: str = Depends(require_admin)):
-    """Add one document (or a .zip) and wait until it is searchable."""
+def ingest(
+    file: UploadFile, request: Request, role: str = Depends(require_admin),
+    group_ids: list[str] = Form(default=[]),
+):
+    """Add one document (or a .zip) and wait until it is searchable. With
+    group_ids, only those groups (and admins) can read it."""
 
     uploads = workspace(request).uploads
-    job = uploads.submit([file], role)
+    job = uploads.submit([file], role, own_groups(request, group_ids))
     job["done"].wait()
     files = [entry for entry in job["files"] if entry["status"] != "unpacked"]
 
@@ -90,15 +103,19 @@ def ingest(file: UploadFile, request: Request, role: str = Depends(require_admin
 
 
 @router.post("/ingest/batch", status_code=202)
-def ingest_batch(files: list[UploadFile], request: Request, role: str = Depends(require_admin)):
+def ingest_batch(
+    files: list[UploadFile], request: Request, role: str = Depends(require_admin),
+    group_ids: list[str] = Form(default=[]),
+):
     """Queue many documents (and .zip files) and return at once. Follow the
-    job with GET /ingest/jobs/{id}."""
+    job with GET /ingest/jobs/{id}. With group_ids, only those groups (and
+    admins) can read them."""
 
     if len(files) > MAX_FILES_PER_REQUEST:
         raise HTTPException(413, f"Send at most {MAX_FILES_PER_REQUEST} files per request")
 
     uploads = workspace(request).uploads
-    return uploads.snapshot(uploads.submit(files, role))
+    return uploads.snapshot(uploads.submit(files, role, own_groups(request, group_ids)))
 
 
 @router.get("/ingest/jobs", dependencies=[Depends(require_admin)])

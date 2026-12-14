@@ -1076,3 +1076,14 @@ td .danger {
 .signin-box .muted {
   margin: 0 0 var(--space-3);
 }
+
+.upload-access {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.upload-access span {
+  font-weight: 600;
+}

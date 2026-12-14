@@ -62,6 +62,9 @@ class IngestQueue:
         self.claimed: set[str] = set()
         # The plan's document limit, or None; set by the workspace.
         self.document_limit = lambda: None
+        # Records which groups may read a document (source, group ids); set by
+        # the workspace. Called before the document becomes searchable.
+        self.limit_access = lambda source, group_ids: None
 
         shutil.rmtree(self.incoming, ignore_errors=True)
         self.worker = threading.Thread(target=self._run, name="ingest", daemon=True)
@@ -69,12 +72,14 @@ class IngestQueue:
 
     # --- Submitting --------------------------------------------------------
 
-    def submit(self, uploads: list, role: str) -> dict:
-        """Save uploaded files (FastAPI UploadFile) and queue them. Returns the job."""
+    def submit(self, uploads: list, role: str, group_ids: list[str] | None = None) -> dict:
+        """Save uploaded files (FastAPI UploadFile) and queue them. Returns the
+        job. With group_ids, every file (also inside a zip) is readable only by
+        those groups from the moment it can be found."""
 
         job = {
             "id": uuid4().hex, "created_at": time.time(), "role": role,
-            "files": [], "done": threading.Event(), "closed": False,
+            "files": [], "done": threading.Event(), "closed": False, "groups": list(group_ids or []),
         }
         folder = self.incoming / job["id"]
 
@@ -285,6 +290,8 @@ class IngestQueue:
                 if vectors is None:
                     raise RuntimeError("embedding failed")
                 for job, entry, _, found in pending:
+                    if job["groups"]:
+                        self.limit_access(entry["name"], job["groups"])
                     shutil.move(entry["path"], documents / entry["name"])
                     self.tables.add(entry["name"], found)
                 self.store.add_embedded(chunks, vectors)
@@ -292,6 +299,8 @@ class IngestQueue:
             except Exception:
                 logger.exception("Could not save a group of documents")
                 for job, entry, *_ in pending:
+                    if job["groups"]:
+                        self.limit_access(entry["name"], [])
                     self.store.remove_source(entry["name"])
                     self.tables.remove(entry["name"])
                     (documents / entry["name"]).unlink(missing_ok=True)

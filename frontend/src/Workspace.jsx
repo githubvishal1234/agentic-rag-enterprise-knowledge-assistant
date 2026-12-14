@@ -172,7 +172,7 @@ export default function Workspace({ user, company, brand, operator, onBrandChang
 
   // Files go up in requests of up to 100; the server queues them and reads
   // them in the background, and each request's job is followed until done.
-  async function upload(files) {
+  async function upload(files, groupIds = []) {
     const names = new Set(files.map((file) => file.name));
     const refused = files.filter(problemWith);
     const groups = inRequests(files.filter((file) => !problemWith(file))).map((part) => ({
@@ -202,8 +202,10 @@ export default function Workspace({ user, company, brand, operator, onBrandChang
 
     for (const group of groups.filter((g) => g.progress !== undefined)) {
       try {
-        const job = await uploadFiles(Object.values(group.originals), (progress) =>
-          changeGroup(group.id, () => ({ progress })),
+        const job = await uploadFiles(
+          Object.values(group.originals),
+          (progress) => changeGroup(group.id, () => ({ progress })),
+          groupIds,
         );
         changeGroup(group.id, () => ({ jobId: job.id, files: job.files, progress: undefined }));
         follow(group.id, job.id);

@@ -13,6 +13,9 @@ export default function Documents({
   const [sharing, setSharing] = useState(null);
   // Groups, for admins: who can read each document.
   const groups = useLoaded(canEdit ? "/groups" : null, () => {});
+  // Who can read what's added next: "" for everyone, or a group's id.
+  const [uploadGroup, setUploadGroup] = useState("");
+  const send = (files) => onUpload(files, uploadGroup ? [uploadGroup] : []);
 
   const types = [...new Set((documents ?? []).map((doc) => fileType(doc.source)))].sort();
   // A type whose last document was removed no longer filters anything.
@@ -33,9 +36,16 @@ export default function Documents({
             : "Everything the assistant can answer from. Admins add and remove documents."}
         </p>
 
-        {canEdit && <UploadArea onUpload={onUpload} />}
+        {canEdit && (
+          <UploadArea
+            onUpload={send}
+            groups={groups.data ?? []}
+            group={uploadGroup}
+            onGroup={setUploadGroup}
+          />
+        )}
         {canEdit && uploads.length > 0 && (
-          <UploadList uploads={uploads} onRetry={(files) => onUpload(files)} onClearFinished={onClearFinished} />
+          <UploadList uploads={uploads} onRetry={send} onClearFinished={onClearFinished} />
         )}
 
         {documents === undefined && <p className="muted" role="status">Loading documents…</p>}
@@ -185,7 +195,7 @@ function DocumentTable({ documents, canEdit, groups, onShare, onPreview, onRemov
   );
 }
 
-function UploadArea({ onUpload }) {
+function UploadArea({ onUpload, groups, group, onGroup }) {
   const [dragging, setDragging] = useState(false);
   const files = useRef(null);
   const folder = useRef(null);
@@ -223,6 +233,15 @@ function UploadArea({ onUpload }) {
       </p>
       <input ref={files} type="file" accept={SUPPORTED.join(",")} multiple hidden onChange={picked} />
       <input ref={folder} type="file" webkitdirectory="" hidden onChange={picked} />
+      {groups.length > 0 && (
+        <label className="upload-access">
+          <span>Who can read what you add</span>
+          <select value={group} onChange={(event) => onGroup(event.target.value)}>
+            <option value="">Everyone in the company</option>
+            {groups.map((g) => <option key={g.id} value={g.id}>Only {g.name} (and admins)</option>)}
+          </select>
+        </label>
+      )}
     </div>
   );
 }

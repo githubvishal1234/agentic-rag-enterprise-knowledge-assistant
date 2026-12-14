@@ -54,10 +54,12 @@ export async function streamChat(body, onEvent) {
 
 // Sends files to /ingest/batch with XMLHttpRequest, because fetch can't
 // report upload progress. onProgress gets 0..1. Resolves with the job.
-export function uploadFiles(files, onProgress) {
+// groupIds limits who can read the files (none: everyone in the company).
+export function uploadFiles(files, onProgress, groupIds = []) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     for (const file of files) form.append("files", file, file.name);
+    for (const id of groupIds) form.append("group_ids", id);
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/ingest/batch");

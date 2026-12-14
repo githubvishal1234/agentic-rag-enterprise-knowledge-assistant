@@ -31,7 +31,7 @@ CONTENTS = (
 
 
 class Workspace:
-    def __init__(self, folder: Path, embedding_service, plan=lambda: {}):
+    def __init__(self, folder: Path, embedding_service, plan=lambda: {}, limit_access=None):
         self.data_dir = Path(folder)
         self.data_dir.mkdir(parents=True, exist_ok=True)
 
@@ -59,6 +59,8 @@ class Workspace:
         self.agent = build_agent(self.store, self.store_lock, SqliteSaver(self.connection), self.tables)
         self.uploads = IngestQueue(self.data_dir, self.store, self.store_lock, self.tables, self.activity)
         self.uploads.document_limit = lambda: plan().get("max_documents")
+        if limit_access:
+            self.uploads.limit_access = limit_access
 
     def close(self) -> None:
         self.uploads.stop()
@@ -89,8 +91,12 @@ class Workspaces:
     def get(self, workspace_id: str) -> Workspace:
         with self.lock:
             if workspace_id not in self.open:
-                plan = (lambda: self.platform.workspace(workspace_id) or {}) if self.platform else (lambda: {})
-                self.open[workspace_id] = Workspace(self.folder(workspace_id), self.embedding_service, plan)
+                plan, limit_access = (lambda: {}), None
+                if self.platform:
+                    plan = lambda: self.platform.workspace(workspace_id) or {}  # noqa: E731
+                    limit_access = lambda source, groups: self.platform.set_document_groups(  # noqa: E731
+                        workspace_id, source, groups)
+                self.open[workspace_id] = Workspace(self.folder(workspace_id), self.embedding_service, plan, limit_access)
             return self.open[workspace_id]
 
     def close_all(self) -> None:
