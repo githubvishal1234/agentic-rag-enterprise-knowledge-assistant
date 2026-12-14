@@ -153,3 +153,23 @@ def test_groups_belong_to_one_company(office, monkeypatch):
     assert other.put(f"/groups/{group_id}/members", json={"user_ids": []}).status_code == 404
     assert other.delete(f"/groups/{group_id}").status_code == 404
     assert workspace_of(other).store.documents == []
+
+
+def test_choosing_groups_when_uploading(office):
+    owner, sales, hr, group = office["owner"], office["sales"], office["hr"], office["group"]
+    single = owner.post("/ingest", files={"file": ("salaries.txt", b"Asha earns 100.")}, data={"group_ids": [group["id"]]})
+    assert single.status_code == 200
+
+    import io
+    import zipfile
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("bonus.txt", "Ben's bonus is 50.")
+    job = owner.post("/ingest/batch", files=[("files", ("hr.zip", archive.getvalue()))], data={"group_ids": [group["id"]]})
+    from test_bulk_upload import finished
+    finished(owner, job.json()["id"])
+
+    for name in ("salaries.txt", "bonus.txt"):
+        assert sales.get(f"/documents/{name}/chunks").status_code == 404
+        assert hr.get(f"/documents/{name}/chunks").status_code == 200
+    assert owner.post("/ingest", files={"file": ("x.txt", b"x")}, data={"group_ids": ["made-up"]}).status_code == 400

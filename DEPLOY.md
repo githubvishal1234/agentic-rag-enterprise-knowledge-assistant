@@ -193,6 +193,8 @@ colleagues from the *Team* page; see [RUNNING.md, section 6](RUNNING.md#6-accoun
 |---|---|
 | `ASSISTANT_SIGNUP=open` | Lets new companies sign up on the site. Without it, only the first company can sign up; everyone else joins by invitation. Open it only when you're ready to serve (and pay the AI costs of) new companies. |
 | `ASSISTANT_PRODUCT_NAME` | Your product's name on the sign-in page and browser tab. |
+| `ASSISTANT_OPERATOR_EMAILS` | Your email (comma-separated for several): the Operator page with every company's usage, plans, suspension and deletion. |
+| `ASSISTANT_DEFAULT_MAX_USERS`, `_MAX_DOCUMENTS`, `_MAX_QUESTIONS_MONTH` | Limits for companies that sign up themselves, e.g. a trial. Change any company's limits on the Operator page. |
 | `ASSISTANT_SECRET` | Long random text that signs session cookies. Without it, everyone is signed out on every restart. |
 | `ASSISTANT_HTTPS_ONLY=1` | Cookies are only sent over HTTPS. Set it whenever the site uses HTTPS. |
 | `ASSISTANT_QUESTIONS_PER_MINUTE` | Questions per person per minute. Default 20. |
@@ -266,9 +268,10 @@ use, failed uploads and ratings.
   would need PostgreSQL and a shared vector database.
 - **New uploads are open to the whole company.** Limit sensitive files, such
   as payslips, to a group on the *Documents* page straight after adding them.
-- **No emails are sent.** Admins copy invitation links and send them; a
-  forgotten password means removing the person and inviting them again.
-- **No billing.** Charge companies yourself until online payments are added.
+- **No emails are sent.** Admins copy invitation and password reset links and
+  send them.
+- **No online payments.** Set each company's plan and limits on the Operator
+  page and invoice them yourself; suspend a company that doesn't pay.
 - **Conversations are never deleted** automatically. Remove the volume's
   `workspaces/<id>/conversations.sqlite` if you need to clear them.
 - **Scanned PDFs, PDF tables without ruling lines and `.xls` files** are not

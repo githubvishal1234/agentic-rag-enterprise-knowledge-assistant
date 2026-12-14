@@ -3,8 +3,8 @@ import { request } from "../api.js";
 import { Brand } from "../components/Sidebar.jsx";
 
 // Sign in, create a company account, or accept an invitation (#/invite/<token>).
-export default function SignIn({ product, signupOpen, inviteToken, onSignedIn }) {
-  const [mode, setMode] = useState(inviteToken ? "invite" : "signin");
+export default function SignIn({ product, signupOpen, inviteToken, resetToken, onSignedIn }) {
+  const [mode, setMode] = useState(inviteToken ? "invite" : resetToken ? "reset" : "signin");
   // For an invitation: { workspace, role }, or an error.
   const [invite, setInvite] = useState(null);
   const [fields, setFields] = useState({ company: "", name: "", email: "", password: "" });
@@ -12,11 +12,12 @@ export default function SignIn({ product, signupOpen, inviteToken, onSignedIn })
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!inviteToken) return;
-    request(`/invites/${encodeURIComponent(inviteToken)}`)
+    if (!inviteToken && !resetToken) return;
+    const path = inviteToken ? `/invites/${encodeURIComponent(inviteToken)}` : `/reset/${encodeURIComponent(resetToken)}`;
+    request(path)
       .then(setInvite)
       .catch((failure) => setInvite({ error: failure.message }));
-  }, [inviteToken]);
+  }, [inviteToken, resetToken]);
 
   const set = (name) => (event) => setFields({ ...fields, [name]: event.target.value });
 
@@ -30,6 +31,7 @@ export default function SignIn({ product, signupOpen, inviteToken, onSignedIn })
       signin: ["/login", { email, password }],
       signup: ["/signup", { company, name, email, password }],
       invite: [`/invites/${encodeURIComponent(inviteToken)}/accept`, { name, email, password }],
+      reset: [`/reset/${encodeURIComponent(resetToken)}`, { password }],
     }[mode];
 
     try {
@@ -38,7 +40,7 @@ export default function SignIn({ product, signupOpen, inviteToken, onSignedIn })
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (mode === "invite") window.location.hash = "#/";
+      if (mode === "invite" || mode === "reset") window.location.hash = "#/";
       onSignedIn(me);
     } catch (failure) {
       setError(failure.message);
@@ -66,6 +68,7 @@ export default function SignIn({ product, signupOpen, inviteToken, onSignedIn })
     signin: "Sign in",
     signup: "Create your company's account",
     invite: invite?.workspace ? `Join ${invite.workspace}` : "Join your team",
+    reset: invite?.name ? `New password for ${invite.name}` : "Set a new password",
   }[mode];
 
   return (
@@ -82,7 +85,7 @@ export default function SignIn({ product, signupOpen, inviteToken, onSignedIn })
         <form onSubmit={submit}>
           <h1>{heading}</h1>
 
-          {mode === "invite" && invite?.error ? (
+          {(mode === "invite" || mode === "reset") && invite?.error ? (
             <p className="error-text" role="alert">{invite.error}</p>
           ) : (
             <>
@@ -96,15 +99,16 @@ export default function SignIn({ product, signupOpen, inviteToken, onSignedIn })
               )}
 
               {mode === "signup" && field("company", "Company name", "text", "organization")}
-              {mode !== "signin" && field("name", "Your name", "text", "name")}
-              {field("email", "Work email", "email", "email")}
-              {field("password", "Password", "password", mode === "signin" ? "current-password" : "new-password")}
+              {(mode === "signup" || mode === "invite") && field("name", "Your name", "text", "name")}
+              {mode !== "reset" && field("email", "Work email", "email", "email")}
+              {field("password", mode === "reset" ? "New password" : "Password", "password",
+                mode === "signin" ? "current-password" : "new-password")}
               {mode !== "signin" && <p className="muted hint">At least 10 characters.</p>}
 
               {error && <p id="signin-error" className="error-text" role="alert">{error}</p>}
 
               <button className="button primary" type="submit" disabled={busy}>
-                {busy ? "One moment…" : { signin: "Sign in", signup: "Create account", invite: "Join" }[mode]}
+                {busy ? "One moment…" : { signin: "Sign in", signup: "Create account", invite: "Join", reset: "Set password" }[mode]}
               </button>
             </>
           )}

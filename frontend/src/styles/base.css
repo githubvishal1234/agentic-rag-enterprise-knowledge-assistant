@@ -111,6 +111,17 @@ h1 {
   border-radius: var(--radius);
 }
 
+/* Links and labels that look like buttons (downloads, file pickers). */
+a.button,
+label.button {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+
 .button:hover:not(:disabled) {
   border-color: var(--ink);
 }

@@ -14,8 +14,11 @@ from contextlib import closing
 from pathlib import Path
 
 ROLES = ("owner", "admin", "member")
+PLAN_FIELDS = ("status", "plan", "max_users", "max_documents", "max_questions_month")
+WORKSPACE_FIELDS = "id, name, accent, " + ", ".join(PLAN_FIELDS)
 ADMIN_ROLES = ("owner", "admin")
 INVITE_DAYS = 7
+RESET_HOURS = 24
 MIN_PASSWORD = 10
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -63,6 +66,10 @@ class Conflict(ValueError):
     """The request clashes with what exists, e.g. an email already in use."""
 
 
+class OverLimit(Exception):
+    """The company's plan doesn't allow this (more people, documents or questions)."""
+
+
 class Platform:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -105,10 +112,25 @@ class Platform:
                     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
                     PRIMARY KEY (workspace_id, source, group_id));
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS password_resets (
+                    id TEXT PRIMARY KEY,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    created REAL NOT NULL,
+                    expires REAL NOT NULL,
+                    used REAL)""")
+            # Raised when the password changes, which ends every other session.
+            if "session_version" not in {row["name"] for row in db.execute("PRAGMA table_info(users)")}:
+                db.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
             # Added after the first release; older files gain the column.
             columns = {row["name"] for row in db.execute("PRAGMA table_info(workspaces)")}
-            if "accent" not in columns:
-                db.execute("ALTER TABLE workspaces ADD COLUMN accent TEXT")
+            for column, kind in [
+                ("accent", "TEXT"), ("status", "TEXT NOT NULL DEFAULT 'active'"), ("plan", "TEXT"),
+                ("max_users", "INTEGER"), ("max_documents", "INTEGER"), ("max_questions_month", "INTEGER"),
+            ]:
+                if column not in columns:
+                    db.execute(f"ALTER TABLE workspaces ADD COLUMN {column} {kind}")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=30)
@@ -131,7 +153,38 @@ class Platform:
         return self._one("SELECT 1 AS found FROM workspaces LIMIT 1") is not None
 
     def workspace(self, workspace_id: str) -> dict | None:
-        return self._one("SELECT id, name, accent FROM workspaces WHERE id = ?", workspace_id)
+        return self._one(f"SELECT {WORKSPACE_FIELDS} FROM workspaces WHERE id = ?", workspace_id)
+
+    def workspaces(self) -> list[dict]:
+        """Every company, with its number of people, for the operator."""
+
+        return self._all(
+            f"SELECT {', '.join('w.' + f for f in WORKSPACE_FIELDS.split(', '))}, w.created, "
+            "(SELECT COUNT(*) FROM users u WHERE u.workspace_id = w.id) AS users "
+            "FROM workspaces w ORDER BY w.created"
+        )
+
+    def delete_workspace(self, workspace_id: str) -> None:
+        """Every record of a company: people, invitations, groups, access."""
+
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM document_access WHERE workspace_id = ?", (workspace_id,))
+            db.execute("DELETE FROM groups WHERE workspace_id = ?", (workspace_id,))
+            db.execute("DELETE FROM invites WHERE workspace_id = ?", (workspace_id,))
+            db.execute("DELETE FROM users WHERE workspace_id = ?", (workspace_id,))
+            db.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+
+    def set_plan(self, workspace_id: str, **changes) -> None:
+        """Operator changes: status, plan name and limits (None = no limit)."""
+
+        unknown = set(changes) - set(PLAN_FIELDS)
+        if unknown:
+            raise ValueError(f"Unknown fields: {', '.join(sorted(unknown))}")
+        if changes.get("status", "active") not in ("active", "suspended"):
+            raise ValueError("Status is active or suspended")
+        with closing(self._connect()) as db, db:
+            for field, value in changes.items():
+                db.execute(f"UPDATE workspaces SET {field} = ? WHERE id = ?", (value, workspace_id))
 
     def update_workspace(self, workspace_id: str, name: str | None = None, accent: str | None = None) -> None:
         with closing(self._connect()) as db, db:
@@ -141,8 +194,11 @@ class Platform:
                 # An empty string goes back to the default colour.
                 db.execute("UPDATE workspaces SET accent = ? WHERE id = ?", (accent or None, workspace_id))
 
-    def create_workspace(self, company: str, name: str, email: str, password: str) -> dict:
-        """A new company with its first person as owner. Returns that user."""
+    def create_workspace(
+        self, company: str, name: str, email: str, password: str, limits: dict | None = None
+    ) -> dict:
+        """A new company with its first person as owner, and optional plan
+        limits. Returns that user."""
 
         email = clean_email(email)
         check_password(password)
@@ -150,6 +206,9 @@ class Platform:
         try:
             with closing(self._connect()) as db, db:
                 db.execute("INSERT INTO workspaces (id, name, created) VALUES (?, ?, ?)", (workspace_id, company, now))
+                for field, value in (limits or {}).items():
+                    if field in PLAN_FIELDS[2:]:
+                        db.execute(f"UPDATE workspaces SET {field} = ? WHERE id = ?", (value, workspace_id))
                 user_id = self._insert_user(db, workspace_id, email, name, "owner", password)
         except sqlite3.IntegrityError:
             raise Conflict("That email already has an account. Sign in instead.")
@@ -158,14 +217,14 @@ class Platform:
     def _insert_user(self, db, workspace_id: str, email: str, name: str, role: str, password: str) -> str:
         user_id = secrets.token_hex(8)
         db.execute(
-            "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO users (id, workspace_id, email, name, role, password_hash, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (user_id, workspace_id, email, name, role, hash_password(password), time.time()),
         )
         return user_id
 
     def user(self, user_id: str) -> dict | None:
         return self._one(
-            "SELECT id, workspace_id, email, name, role, created FROM users WHERE id = ?", user_id
+            "SELECT id, workspace_id, email, name, role, created, session_version FROM users WHERE id = ?", user_id
         )
 
     def authenticate(self, email: str, password: str) -> dict | None:
@@ -175,6 +234,11 @@ class Platform:
         if not password_matches(password, row["password_hash"] if row else UNKNOWN) or not row:
             return None
         return self.user(row["id"])
+
+    def check_room_for_people(self, workspace_id: str) -> None:
+        limit = self.workspace(workspace_id)["max_users"]
+        if limit is not None and len(self.users(workspace_id)) >= limit:
+            raise OverLimit(f"Your company's plan allows {limit} people. Ask its owner to change the plan.")
 
     def users(self, workspace_id: str) -> list[dict]:
         return self._all(
@@ -203,7 +267,48 @@ class Platform:
             raise ValueError("Your current password isn't right")
         check_password(new)
         with closing(self._connect()) as db, db:
-            db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new), user_id))
+            self._set_password(db, user_id, new)
+
+    def _set_password(self, db, user_id: str, password: str) -> None:
+        db.execute(
+            "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
+            (hash_password(password), user_id),
+        )
+
+    # --- Password resets -------------------------------------------------------
+
+    def create_reset(self, user_id: str) -> str:
+        """A single-use link token, valid for a day; earlier unused ones stop working."""
+
+        token, now = secrets.token_urlsafe(24), time.time()
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM password_resets WHERE user_id = ? AND used IS NULL", (user_id,))
+            db.execute(
+                "INSERT INTO password_resets VALUES (?, ?, ?, ?, ?, NULL)",
+                (secrets.token_hex(8), token_hash(token), user_id, now, now + RESET_HOURS * 3600),
+            )
+        return token
+
+    def open_reset(self, token: str) -> dict | None:
+        return self._one(
+            "SELECT password_resets.id, users.id AS user_id, users.name FROM password_resets "
+            "JOIN users ON users.id = password_resets.user_id "
+            "WHERE token_hash = ? AND used IS NULL AND expires > ?",
+            token_hash(token), time.time(),
+        )
+
+    def use_reset(self, token: str, password: str) -> dict:
+        check_password(password)
+        reset = self.open_reset(token)
+        if reset is None:
+            raise LookupError("This link has expired or been used. Ask your admin for a new one.")
+        with closing(self._connect()) as db, db:
+            if db.execute(
+                "UPDATE password_resets SET used = ? WHERE id = ? AND used IS NULL", (time.time(), reset["id"])
+            ).rowcount != 1:
+                raise LookupError("This link has already been used.")
+            self._set_password(db, reset["user_id"], password)
+        return self.user(reset["user_id"])
 
     # --- Invitations ---------------------------------------------------------
 
@@ -253,6 +358,7 @@ class Platform:
         invite = self.open_invite(token)
         if invite is None:
             raise LookupError("This invitation has expired or been used. Ask for a new one.")
+        self.check_room_for_people(invite["workspace_id"])
         try:
             with closing(self._connect()) as db, db:
                 user_id = self._insert_user(db, invite["workspace_id"], email, name, invite["role"], password)

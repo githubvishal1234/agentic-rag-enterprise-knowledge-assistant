@@ -28,6 +28,8 @@ same questions every week.
 | **Personal accounts** | Each person signs in with their own email. Owners, admins and members; invitation links; access removed immediately. |
 | **Your brand** | Company name, colour and logo. |
 | **See how it's used** | A dashboard of questions, answer times, AI usage and ratings; admins see every question and upload. |
+| **Your data, your call** | Owners download everything as one file or delete the company for good. |
+| **Plans** | Limits on people, documents and questions a month, set per company by the provider. |
 
 ## Measured on test documents
 
@@ -52,6 +54,6 @@ show the product works as designed, not how it will do on your documents.
 
 ## Not included yet
 
-Single sign-on (Microsoft or Google), emails for invitations and password
-resets, online payments, reading scanned PDFs, and connecting to SharePoint or
+Single sign-on (Microsoft or Google), sending emails (invitation and
+password reset links are copied and sent by an admin), online payments, reading scanned PDFs, and connecting to SharePoint or
 Google Drive. Documents are uploaded, not synced.

@@ -108,8 +108,11 @@ answer is unsourced and lists the documents it looked at.
   tables, conversations, logs), personal accounts with owner, admin and member
   roles, invitation links, groups and per-document access, and its own name,
   colour and logo. Sign-in lockout, rate limits, private conversations.
+- Running it as a service: an operator console with every company's usage,
+  plan limits (people, documents, questions a month), suspension and
+  deletion; password reset links; owners can export or delete their data.
 - Pluggable LLM through LangChain: Claude, OpenAI, Gemini, Groq or Ollama.
-- Docker image, GitHub Actions CI, 204 backend and 9 frontend tests.
+- Docker image, GitHub Actions CI, 220 backend and 9 frontend tests.
 - Evaluation sets for retrieval, answer quality and accounts.
 
 | Path | Contents |

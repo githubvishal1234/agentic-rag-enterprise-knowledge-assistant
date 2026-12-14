@@ -75,6 +75,15 @@ class ActivityLog:
                 tuple(values.values()),
             )
 
+    def usage_since(self, since: float) -> dict:
+        """Questions asked and tokens used since a time, for plans and billing."""
+
+        row = self._all(
+            "SELECT COUNT(*) AS questions, SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) AS tokens, "
+            "MAX(at) AS last FROM queries WHERE at >= ?", since,
+        )[0]
+        return {"questions": row["questions"], "tokens": row["tokens"] or 0, "last_question": row["last"]}
+
     def upload(self, **values) -> None:
         self._insert("uploads", at=time.time(), **values)
 

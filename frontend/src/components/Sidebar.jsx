@@ -20,7 +20,7 @@ export function Brand({ name, logo = null }) {
 }
 
 export default function Sidebar({
-  page, user, company, brand, documentCount, history, currentThread, busy, onOpen, onNew, onSignOut,
+  page, user, company, brand, operator, documentCount, history, currentThread, busy, onOpen, onNew, onSignOut,
 }) {
   const conversations = (
     <ul className="history-list">
@@ -62,6 +62,9 @@ export default function Sidebar({
         )}
         {isAdmin(user.role) && (
           <a href="#/admin" aria-current={page === "admin" ? "page" : undefined}>Admin</a>
+        )}
+        {operator && (
+          <a href="#/operator" aria-current={page === "operator" ? "page" : undefined}>Operator</a>
         )}
         <a href="#/settings" aria-current={page === "settings" ? "page" : undefined}>Settings</a>
       </nav>

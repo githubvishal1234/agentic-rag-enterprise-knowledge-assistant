@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.settings import setting
-from app.services.platform import ADMIN_ROLES, Conflict
+from app.services.platform import ADMIN_ROLES, PLAN_FIELDS, Conflict, OverLimit
 from app.services.workspace import import_single_company_data
 
 logger = logging.getLogger(__name__)
@@ -32,8 +32,12 @@ def current_user(request: Request) -> dict | None:
     if not user_id:
         return None
     user = request.app.state.platform.user(user_id)
-    # Gone, or moved to another company since signing in: signed out.
-    if user is None or user["workspace_id"] != request.session.get("workspace_id"):
+    # Gone, moved to another company, or the password changed since signing in.
+    if (
+        user is None
+        or user["workspace_id"] != request.session.get("workspace_id")
+        or user["session_version"] != request.session.get("v", 0)
+    ):
         return None
     return user
 
@@ -42,7 +46,29 @@ def require_member(request: Request) -> dict:
     user = current_user(request)
     if user is None:
         raise HTTPException(401, "Sign in to continue")
+    if request.app.state.platform.workspace(user["workspace_id"])["status"] == "suspended":
+        raise HTTPException(403, "Your company's account is suspended. Contact the service provider.")
     return user
+
+
+def is_operator(user: dict | None) -> bool:
+    """Runs the service: sees every company and sets their plans."""
+
+    emails = {e.strip().lower() for e in (setting("OPERATOR_EMAILS") or "").split(",") if e.strip()}
+    return bool(user) and user["email"].lower() in emails
+
+
+def new_company_limits() -> dict:
+    """Limits for companies that sign up themselves, from the environment."""
+
+    limits = {}
+    for field in ("max_users", "max_documents", "max_questions_month"):
+        value = setting(f"DEFAULT_{field.upper()}")
+        if value:
+            if not value.isdigit() or int(value) < 1:
+                raise ValueError(f"ASSISTANT_DEFAULT_{field.upper()} must be a whole number above 0")
+            limits[field] = int(value)
+    return limits
 
 
 def require_user(request: Request) -> str:
@@ -113,7 +139,9 @@ class Accept(BaseModel):
 
 def start_session(request: Request, user: dict) -> dict:
     request.session.clear()
-    request.session.update(user_id=user["id"], workspace_id=user["workspace_id"], id=secrets.token_hex(8))
+    request.session.update(
+        user_id=user["id"], workspace_id=user["workspace_id"], v=user["session_version"], id=secrets.token_hex(8),
+    )
     return me(request)
 
 
@@ -132,7 +160,9 @@ def signup(body: Signup, request: Request):
 
     first = not platform.has_workspaces()
     try:
-        user = platform.create_workspace(body.company, body.name, body.email, body.password)
+        # The first company is the operator's own and has no limits.
+        limits = {} if first else new_company_limits()
+        user = platform.create_workspace(body.company, body.name, body.email, body.password, limits)
     except ValueError as error:
         refuse(error)
 
@@ -186,9 +216,14 @@ def me(request: Request):
     if user is None:
         return {"user": None, "workspace": None, "signup_open": signup_open(request), "product": product_name()}
     brand = branding(request, user["workspace_id"])
+    plan = request.app.state.platform.workspace(user["workspace_id"])
     return {
         "user": {key: user[key] for key in ("id", "name", "email", "role")},
-        "workspace": {"id": user["workspace_id"], "name": brand["company"], **brand},
+        "workspace": {
+            "id": user["workspace_id"], "name": brand["company"], **brand,
+            **{field: plan[field] for field in PLAN_FIELDS},
+        },
+        "operator": is_operator(user),
         "signup_open": signup_open(request),
         "product": product_name(),
     }
@@ -206,7 +241,48 @@ def change_password(body: PasswordChange, request: Request):
         request.app.state.platform.change_password(user["id"], body.current, body.new)
     except ValueError as error:
         refuse(error)
+    # Every other session ends; this one carries on.
+    start_session(request, request.app.state.platform.user(user["id"]))
     return {"changed": True}
+
+
+# --- Password resets ---------------------------------------------------------
+
+
+class NewPassword(BaseModel):
+    password: Password
+
+
+@router.post("/team/users/{user_id}/reset")
+def create_reset(user_id: str, request: Request, role: str = Depends(require_admin)):
+    """A link for someone who forgot their password. Valid for a day, once."""
+
+    other = colleague(request, user_id)
+    if other["id"] == require_member(request)["id"]:
+        raise HTTPException(400, "Change your own password in Settings")
+    if other["role"] == "owner" and role != "owner":
+        raise HTTPException(403, "Only an owner can do this")
+    token = request.app.state.platform.create_reset(other["id"])
+    return {"path": f"/#/reset/{token}", "hours": 24}
+
+
+@router.get("/reset/{token}")
+def reset_details(token: str, request: Request):
+    reset = request.app.state.platform.open_reset(token)
+    if reset is None:
+        raise HTTPException(404, "This link has expired or been used. Ask your admin for a new one.")
+    return {"name": reset["name"]}
+
+
+@router.post("/reset/{token}")
+def use_reset(token: str, body: NewPassword, request: Request):
+    try:
+        user = request.app.state.platform.use_reset(token, body.password)
+    except LookupError as error:
+        raise HTTPException(404, str(error))
+    except ValueError as error:
+        refuse(error)
+    return start_session(request, user)
 
 
 # --- Invitations -------------------------------------------------------------
@@ -221,6 +297,10 @@ def create_invite(body: NewInvite, request: Request, role: str = Depends(require
     """A link to send to the new person. The token is shown only now."""
 
     user = require_member(request)
+    try:
+        request.app.state.platform.check_room_for_people(user["workspace_id"])
+    except OverLimit as error:
+        raise HTTPException(403, str(error))
     invite, token = request.app.state.platform.invite(user["workspace_id"], body.role, user["id"])
     return {**invite, "token": token, "path": f"/#/invite/{token}"}
 
@@ -248,6 +328,8 @@ def accept_invite(token: str, body: Accept, request: Request):
         user = request.app.state.platform.accept_invite(token, body.name, body.email, body.password)
     except LookupError as error:
         raise HTTPException(404, str(error))
+    except OverLimit as error:
+        raise HTTPException(403, str(error))
     except ValueError as error:
         refuse(error)
     return start_session(request, user)

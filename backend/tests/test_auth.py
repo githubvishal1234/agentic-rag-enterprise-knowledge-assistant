@@ -219,3 +219,55 @@ def test_existing_single_company_data_becomes_the_first_workspace(tmp_path, monk
 
     with restarted_app():
         pass  # signs in again after a restart
+
+
+def test_password_reset_links(client):
+    member = join(client)
+    member_id = member.get("/me").json()["user"]["id"]
+    link = client.post(f"/team/users/{member_id}/reset").json()
+    token = link["path"].rsplit("/", 1)[1]
+
+    stranger = TestClient(main.app)
+    assert stranger.get(f"/reset/{token}").json() == {"name": "Max Member"}
+    assert stranger.post(f"/reset/{token}", json={"password": "short"}).status_code == 400
+    assert stranger.post(f"/reset/{token}", json={"password": "a-brand-new-one"}).json()["user"]["id"] == member_id
+
+    # Single use; the old password no longer works; old sessions end.
+    assert stranger.post(f"/reset/{token}", json={"password": "another-new-one"}).status_code == 404
+    assert member.get("/documents").status_code == 401
+    assert member.post("/login", json={"email": "member@example.com", "password": "member-password-1"}).status_code == 401
+    assert member.post("/login", json={"email": "member@example.com", "password": "a-brand-new-one"}).status_code == 200
+
+    # A newer link replaces an unused older one.
+    first = client.post(f"/team/users/{member_id}/reset").json()["path"].rsplit("/", 1)[1]
+    client.post(f"/team/users/{member_id}/reset")
+    assert TestClient(main.app).get(f"/reset/{first}").status_code == 404
+
+
+def test_who_can_create_reset_links(client):
+    member = join(client)
+    admin = join(client, role="admin", email="admin@example.com")
+    owner_id = client.get("/me").json()["user"]["id"]
+    member_id = member.get("/me").json()["user"]["id"]
+
+    assert member.post(f"/team/users/{owner_id}/reset").status_code == 403
+    assert admin.post(f"/team/users/{owner_id}/reset").status_code == 403
+    assert admin.post(f"/team/users/{member_id}/reset").status_code == 200
+    assert client.post(f"/team/users/{owner_id}/reset").status_code == 400  # your own: use Settings
+    assert client.post("/team/users/nobody/reset").status_code == 404
+
+
+def test_reset_links_expire(client, monkeypatch):
+    member = join(client)
+    token = client.post(f"/team/users/{member.get('/me').json()['user']['id']}/reset").json()["path"].rsplit("/", 1)[1]
+    later = time.time() + platform.RESET_HOURS * 3600 + 1
+    monkeypatch.setattr(platform.time, "time", lambda: later)
+    assert TestClient(main.app).get(f"/reset/{token}").status_code == 404
+
+
+def test_changing_your_password_signs_out_other_sessions(client):
+    elsewhere = TestClient(main.app)
+    elsewhere.post("/login", json={"email": OWNER["email"], "password": OWNER["password"]})
+    assert client.post("/account/password", json={"current": OWNER["password"], "new": "brand-new-pass"}).status_code == 200
+    assert client.get("/documents").status_code == 200
+    assert elsewhere.get("/documents").status_code == 401

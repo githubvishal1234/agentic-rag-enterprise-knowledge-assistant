@@ -194,6 +194,18 @@ conversations and logs, kept apart from every other company's.
 6. **Branding.** Admins set the company's name, colour and logo in
    *Settings*. `ASSISTANT_PRODUCT_NAME` sets the product's name on the
    sign-in page.
+7. **Forgotten passwords.** On *Team*, an admin creates a *Password reset
+   link* (one use, 24 hours) and sends it. Changing or resetting a password
+   signs that person out everywhere else.
+8. **Their data.** Owners download everything as a zip, or delete the
+   company, in *Settings*.
+9. **Running the service.** Put your email in `ASSISTANT_OPERATOR_EMAILS` to
+   get the *Operator* page: every company's people, documents, questions and
+   tokens this month; plan names and limits (people, documents, questions a
+   month); suspending, reactivating and deleting companies. Companies that
+   sign up themselves can start with limits from
+   `ASSISTANT_DEFAULT_MAX_USERS`, `ASSISTANT_DEFAULT_MAX_DOCUMENTS` and
+   `ASSISTANT_DEFAULT_MAX_QUESTIONS_MONTH`.
 
 Set `ASSISTANT_SECRET` to any long random text, or everyone is signed out
 whenever the server restarts. Behind HTTPS, also set `ASSISTANT_HTTPS_ONLY=1`.
@@ -204,8 +216,7 @@ whenever the server restarts. Behind HTTPS, also set `ASSISTANT_HTTPS_ONLY=1`.
 - A conversation belongs to the person who started it. Admins can see the
   questions asked in their company on the Admin page.
 - Each person can ask 20 questions a minute (`ASSISTANT_QUESTIONS_PER_MINUTE`).
-- There are no password-reset emails yet: an admin removes the person and
-  sends a new invitation.
+- No emails are sent: admins copy invitation and reset links and send them.
 
 Behind a reverse proxy, start uvicorn with `--proxy-headers` and
 `--forwarded-allow-ips` set to the proxy's address; otherwise everyone seems to
@@ -334,6 +345,16 @@ Interactive docs: **http://localhost:8000/docs**
 | `GET /branding`, `GET /branding/logo` | Company name, colour, logo | member |
 | `PUT /branding`, `PUT /branding/logo`, `DELETE /branding/logo` | Change them | admin |
 | `GET /admin/queries`, `GET /admin/uploads` | Logs of questions and uploads | admin |
+| `POST /team/users/{id}/reset` | A password reset link for someone | admin (owners for owners) |
+| `GET /reset/{token}`, `POST /reset/{token}` | Open a reset link; set the new password | anyone with the link |
+| `GET /account/export` | Everything the company stored, as a zip | owner |
+| `DELETE /account/company` | Delete the company: `{"company": "<its name>"}` | owner |
+| `GET /operator/workspaces` | Every company with its usage this month | operator |
+| `PATCH /operator/workspaces/{id}` | Plan, limits, suspend or reactivate | operator |
+| `DELETE /operator/workspaces/{id}` | Delete a company: `{"company": "<its name>"}` | operator |
+
+Uploads (`/ingest`, `/ingest/batch`) also take `group_ids` form fields to
+limit the files to groups from the start.
 
 Everything a person sees and changes is inside their own company.
 Too many requests answer `429` with a `Retry-After` header; a request body over

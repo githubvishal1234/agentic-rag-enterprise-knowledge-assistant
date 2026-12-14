@@ -4,7 +4,7 @@ import Loading from "../components/Loading.jsx";
 import { ROLE_ACCESS, ROLE_NAMES } from "../roles.js";
 import { useLoaded } from "../useLoaded.js";
 
-export default function Settings({ brand, onBrandChange, onExpired, onClearHistory, hasHistory }) {
+export default function Settings({ brand, owner, company, onDeleted, onBrandChange, onExpired, onClearHistory, hasHistory }) {
   const { data, error, reload } = useLoaded("/settings", onExpired);
 
   return (
@@ -43,6 +43,8 @@ export default function Settings({ brand, onBrandChange, onExpired, onClearHisto
         {brand && <Branding brand={brand} onChange={onBrandChange} onExpired={onExpired} />}
 
         <ChangePassword onExpired={onExpired} />
+
+        {owner && <CompanyData company={company} onDeleted={onDeleted} />}
       </div>
     </main>
   );
@@ -153,6 +155,50 @@ function Branding({ brand, onChange, onExpired }) {
         <p className="muted hint">PNG or JPEG, under 512 KB. Shown beside your company's name.</p>
       </div>
       {message && <p className={message.ok ? "muted" : "error-text"} role="status">{message.text}</p>}
+    </section>
+  );
+}
+
+// Owners: take everything away, or delete everything.
+function CompanyData({ company, onDeleted }) {
+  const [typed, setTyped] = useState("");
+  const [problem, setProblem] = useState(null);
+
+  async function remove(event) {
+    event.preventDefault();
+    setProblem(null);
+    try {
+      await request("/account/company", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ company: typed }),
+      });
+      onDeleted();
+    } catch (failure) {
+      setProblem(failure.message);
+    }
+  }
+
+  return (
+    <section className="branding" aria-labelledby="data-heading">
+      <h2 id="data-heading">Your company's data</h2>
+      <p className="muted">
+        Download every document, the people and groups, all conversations and the question
+        log as one zip file.
+      </p>
+      <a className="button" href="/account/export" download>Download all data</a>
+
+      <form className="password-form danger-zone" onSubmit={remove}>
+        <h3>Delete the company</h3>
+        <p className="muted">
+          Deletes {company}'s documents, conversations, logs, people and groups for good, and
+          signs everyone out. Download the data first if you may need it.
+        </p>
+        <label htmlFor="confirm-company">Type {company} to confirm</label>
+        <input id="confirm-company" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
+        {problem && <p className="error-text" role="alert">{problem}</p>}
+        <button className="button danger" type="submit" disabled={typed !== company}>Delete {company}</button>
+      </form>
     </section>
   );
 }

@@ -37,14 +37,23 @@ export default function Team({ me, onExpired }) {
   async function invite() {
     const created = await act("/team/invites", json("POST", { role: inviteRole }));
     if (created) {
-      setLink(`${window.location.origin}${created.path}`);
+      setLink({ url: `${window.location.origin}${created.path}`, kind: "invite" });
       setCopied(false);
+    }
+  }
+
+  async function reset(person) {
+    const created = await act(`/team/users/${person.id}/reset`, json("POST"));
+    if (created) {
+      setLink({ url: `${window.location.origin}${created.path}`, kind: "reset", name: person.name });
+      setCopied(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(link.url);
       setCopied(true);
     } catch {
       setCopied(false);
@@ -79,12 +88,18 @@ export default function Team({ me, onExpired }) {
           </div>
           {link && (
             <div className="invite-link">
-              <p className="muted">
-                Send this link to the person you're inviting. It works once, for 7 days, and
-                isn't shown again.
+              <p className="muted" role="status">
+                {link.kind === "invite"
+                  ? "Send this link to the person you're inviting. It works once, for 7 days, and isn't shown again."
+                  : `Send this link to ${link.name} to set a new password. It works once, for 24 hours, and isn't shown again.`}
               </p>
               <div className="invite-link-row">
-                <input readOnly value={link} aria-label="Invite link" onFocus={(event) => event.target.select()} />
+                <input
+                  readOnly
+                  value={link.url}
+                  aria-label={link.kind === "invite" ? "Invite link" : "Password reset link"}
+                  onFocus={(event) => event.target.select()}
+                />
                 <button className="button" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
               </div>
             </div>
@@ -121,6 +136,9 @@ export default function Team({ me, onExpired }) {
                           {roleChoices.map((role) => <option key={role} value={role}>{ROLE_NAMES[role]}</option>)}
                         </select>
                       </label>
+                      <button className="text-button" onClick={() => reset(person)}>
+                        Password reset link
+                      </button>
                       <button
                         className="text-button danger"
                         onClick={() => window.confirm(`Remove ${person.name}? They'll be signed out at once.`)
