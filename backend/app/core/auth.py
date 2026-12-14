@@ -32,8 +32,12 @@ def current_user(request: Request) -> dict | None:
     if not user_id:
         return None
     user = request.app.state.platform.user(user_id)
-    # Gone, or moved to another company since signing in: signed out.
-    if user is None or user["workspace_id"] != request.session.get("workspace_id"):
+    # Gone, moved to another company, or the password changed since signing in.
+    if (
+        user is None
+        or user["workspace_id"] != request.session.get("workspace_id")
+        or user["session_version"] != request.session.get("v", 0)
+    ):
         return None
     return user
 
@@ -135,7 +139,9 @@ class Accept(BaseModel):
 
 def start_session(request: Request, user: dict) -> dict:
     request.session.clear()
-    request.session.update(user_id=user["id"], workspace_id=user["workspace_id"], id=secrets.token_hex(8))
+    request.session.update(
+        user_id=user["id"], workspace_id=user["workspace_id"], v=user["session_version"], id=secrets.token_hex(8),
+    )
     return me(request)
 
 
@@ -235,7 +241,48 @@ def change_password(body: PasswordChange, request: Request):
         request.app.state.platform.change_password(user["id"], body.current, body.new)
     except ValueError as error:
         refuse(error)
+    # Every other session ends; this one carries on.
+    start_session(request, request.app.state.platform.user(user["id"]))
     return {"changed": True}
+
+
+# --- Password resets ---------------------------------------------------------
+
+
+class NewPassword(BaseModel):
+    password: Password
+
+
+@router.post("/team/users/{user_id}/reset")
+def create_reset(user_id: str, request: Request, role: str = Depends(require_admin)):
+    """A link for someone who forgot their password. Valid for a day, once."""
+
+    other = colleague(request, user_id)
+    if other["id"] == require_member(request)["id"]:
+        raise HTTPException(400, "Change your own password in Settings")
+    if other["role"] == "owner" and role != "owner":
+        raise HTTPException(403, "Only an owner can do this")
+    token = request.app.state.platform.create_reset(other["id"])
+    return {"path": f"/#/reset/{token}", "hours": 24}
+
+
+@router.get("/reset/{token}")
+def reset_details(token: str, request: Request):
+    reset = request.app.state.platform.open_reset(token)
+    if reset is None:
+        raise HTTPException(404, "This link has expired or been used. Ask your admin for a new one.")
+    return {"name": reset["name"]}
+
+
+@router.post("/reset/{token}")
+def use_reset(token: str, body: NewPassword, request: Request):
+    try:
+        user = request.app.state.platform.use_reset(token, body.password)
+    except LookupError as error:
+        raise HTTPException(404, str(error))
+    except ValueError as error:
+        refuse(error)
+    return start_session(request, user)
 
 
 # --- Invitations -------------------------------------------------------------

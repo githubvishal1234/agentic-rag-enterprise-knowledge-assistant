@@ -5,7 +5,7 @@ import SignIn from "./pages/SignIn.jsx";
 import { saveThread, storeHistory } from "./storage.js";
 import Workspace from "./Workspace.jsx";
 
-const inviteToken = () => window.location.hash.match(/^#\/invite\/([\w-]+)$/)?.[1] ?? null;
+const tokenFor = (kind) => window.location.hash.match(new RegExp(`^#/${kind}/([\\w-]+)$`))?.[1] ?? null;
 
 // The company's colour for buttons and links (checked by the server to keep
 // white text readable), or the default teal.
@@ -45,7 +45,8 @@ export default function App() {
       <SignIn
         product={me.product}
         signupOpen={me.signup_open}
-        inviteToken={inviteToken()}
+        inviteToken={tokenFor("invite")}
+        resetToken={tokenFor("reset")}
         onSignedIn={setMe}
       />
     );

@@ -18,6 +18,7 @@ PLAN_FIELDS = ("status", "plan", "max_users", "max_documents", "max_questions_mo
 WORKSPACE_FIELDS = "id, name, accent, " + ", ".join(PLAN_FIELDS)
 ADMIN_ROLES = ("owner", "admin")
 INVITE_DAYS = 7
+RESET_HOURS = 24
 MIN_PASSWORD = 10
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -111,6 +112,17 @@ class Platform:
                     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
                     PRIMARY KEY (workspace_id, source, group_id));
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS password_resets (
+                    id TEXT PRIMARY KEY,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    created REAL NOT NULL,
+                    expires REAL NOT NULL,
+                    used REAL)""")
+            # Raised when the password changes, which ends every other session.
+            if "session_version" not in {row["name"] for row in db.execute("PRAGMA table_info(users)")}:
+                db.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
             # Added after the first release; older files gain the column.
             columns = {row["name"] for row in db.execute("PRAGMA table_info(workspaces)")}
             for column, kind in [
@@ -195,14 +207,14 @@ class Platform:
     def _insert_user(self, db, workspace_id: str, email: str, name: str, role: str, password: str) -> str:
         user_id = secrets.token_hex(8)
         db.execute(
-            "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO users (id, workspace_id, email, name, role, password_hash, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (user_id, workspace_id, email, name, role, hash_password(password), time.time()),
         )
         return user_id
 
     def user(self, user_id: str) -> dict | None:
         return self._one(
-            "SELECT id, workspace_id, email, name, role, created FROM users WHERE id = ?", user_id
+            "SELECT id, workspace_id, email, name, role, created, session_version FROM users WHERE id = ?", user_id
         )
 
     def authenticate(self, email: str, password: str) -> dict | None:
@@ -245,7 +257,48 @@ class Platform:
             raise ValueError("Your current password isn't right")
         check_password(new)
         with closing(self._connect()) as db, db:
-            db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new), user_id))
+            self._set_password(db, user_id, new)
+
+    def _set_password(self, db, user_id: str, password: str) -> None:
+        db.execute(
+            "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
+            (hash_password(password), user_id),
+        )
+
+    # --- Password resets -------------------------------------------------------
+
+    def create_reset(self, user_id: str) -> str:
+        """A single-use link token, valid for a day; earlier unused ones stop working."""
+
+        token, now = secrets.token_urlsafe(24), time.time()
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM password_resets WHERE user_id = ? AND used IS NULL", (user_id,))
+            db.execute(
+                "INSERT INTO password_resets VALUES (?, ?, ?, ?, ?, NULL)",
+                (secrets.token_hex(8), token_hash(token), user_id, now, now + RESET_HOURS * 3600),
+            )
+        return token
+
+    def open_reset(self, token: str) -> dict | None:
+        return self._one(
+            "SELECT password_resets.id, users.id AS user_id, users.name FROM password_resets "
+            "JOIN users ON users.id = password_resets.user_id "
+            "WHERE token_hash = ? AND used IS NULL AND expires > ?",
+            token_hash(token), time.time(),
+        )
+
+    def use_reset(self, token: str, password: str) -> dict:
+        check_password(password)
+        reset = self.open_reset(token)
+        if reset is None:
+            raise LookupError("This link has expired or been used. Ask your admin for a new one.")
+        with closing(self._connect()) as db, db:
+            if db.execute(
+                "UPDATE password_resets SET used = ? WHERE id = ? AND used IS NULL", (time.time(), reset["id"])
+            ).rowcount != 1:
+                raise LookupError("This link has already been used.")
+            self._set_password(db, reset["user_id"], password)
+        return self.user(reset["user_id"])
 
     # --- Invitations ---------------------------------------------------------
 
