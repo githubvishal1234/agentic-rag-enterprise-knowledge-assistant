@@ -7,12 +7,13 @@ import Assistant from "./pages/Assistant.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Documents from "./pages/Documents.jsx";
 import Settings from "./pages/Settings.jsx";
+import Team from "./pages/Team.jsx";
 import { loadHistory, savedThread, saveThread, storeHistory } from "./storage.js";
 import { inRequests, problemWith } from "./uploads.js";
 import { isAdmin } from "./roles.js";
 
 // Hash routes: the API already owns paths like /documents.
-const PAGES = ["documents", "dashboard", "admin", "settings"];
+const PAGES = ["documents", "dashboard", "team", "admin", "settings"];
 const pageFromHash = () => PAGES.find((name) => window.location.hash === `#/${name}`) ?? "assistant";
 
 function usePage() {
@@ -32,7 +33,7 @@ function usePage() {
 export default function Workspace({ user, company, onSignOut, onExpired }) {
   const admin = isAdmin(user.role);
   const requested = usePage();
-  const page = requested === "admin" && !admin ? "assistant" : requested;
+  const page = ["admin", "team"].includes(requested) && !admin ? "assistant" : requested;
   // undefined while loading, null when the server can't be reached.
   const [health, setHealth] = useState(undefined);
   // undefined while loading, null when the list couldn't be loaded.
@@ -285,6 +286,8 @@ export default function Workspace({ user, company, onSignOut, onExpired }) {
         <Dashboard onExpired={onExpired} />
       ) : page === "admin" ? (
         <Admin onExpired={onExpired} />
+      ) : page === "team" ? (
+        <Team me={user} onExpired={onExpired} />
       ) : page === "settings" ? (
         <Settings
           onExpired={onExpired}
@@ -293,6 +296,7 @@ export default function Workspace({ user, company, onSignOut, onExpired }) {
         />
       ) : (
         <Assistant
+          canAdd={admin}
           health={health}
           documents={documents}
           turns={turns}

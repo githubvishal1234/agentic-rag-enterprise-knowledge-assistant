@@ -50,6 +50,9 @@ export default function Sidebar({
         </a>
         <a href="#/dashboard" aria-current={page === "dashboard" ? "page" : undefined}>Dashboard</a>
         {isAdmin(user.role) && (
+          <a href="#/team" aria-current={page === "team" ? "page" : undefined}>Team</a>
+        )}
+        {isAdmin(user.role) && (
           <a href="#/admin" aria-current={page === "admin" ? "page" : undefined}>Admin</a>
         )}
         <a href="#/settings" aria-current={page === "settings" ? "page" : undefined}>Settings</a>

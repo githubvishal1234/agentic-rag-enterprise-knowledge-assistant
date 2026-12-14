@@ -2,7 +2,7 @@ import { useState } from "react";
 import Turn from "../components/Turn.jsx";
 import { readableName } from "../text.js";
 
-export default function Assistant({ health, documents, turns, busy, onAsk, onRetry, onCite }) {
+export default function Assistant({ canAdd, health, documents, turns, busy, onAsk, onRetry, onCite }) {
   const canAsk = Boolean(health?.llm_configured) && documents?.length > 0;
 
   return (
@@ -11,7 +11,7 @@ export default function Assistant({ health, documents, turns, busy, onAsk, onRet
         <ServerNotice health={health} />
 
         {turns.length === 0 ? (
-          <Welcome documents={documents} canAsk={canAsk} onAsk={onAsk} />
+          <Welcome canAdd={canAdd} documents={documents} canAsk={canAsk} onAsk={onAsk} />
         ) : (
           turns.map((turn) => (
             <Turn key={turn.id} turn={turn} onRetry={() => onRetry(turn)} onCite={onCite} />
@@ -47,7 +47,7 @@ function ServerNotice({ health }) {
   return null;
 }
 
-function Welcome({ documents, canAsk, onAsk }) {
+function Welcome({ canAdd, documents, canAsk, onAsk }) {
   return (
     <div className="welcome">
       <h1>What do you need to know?</h1>
@@ -58,8 +58,11 @@ function Welcome({ documents, canAsk, onAsk }) {
 
       {documents?.length === 0 && (
         <p>
-          There are no documents yet. <a href="#/documents">Add some</a> to
-          start asking.
+          {canAdd ? (
+            <>There are no documents yet. <a href="#/documents">Add some</a> to start asking.</>
+          ) : (
+            "There are no documents yet. Ask your company's admin to add some."
+          )}
         </p>
       )}
 

@@ -925,3 +925,45 @@ td .danger {
     animation: none;
   }
 }
+
+/* Team */
+
+.team-invite h2 {
+  margin-bottom: 0;
+}
+
+.invite-link {
+  max-width: 640px;
+}
+
+.invite-link-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.invite-link-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.team-actions {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.password-form {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 340px;
+}
+
+.password-form label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.team-invite {
+  margin-bottom: var(--space-6);
+}
