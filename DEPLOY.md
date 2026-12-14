@@ -25,14 +25,15 @@ You need:
 
 | | |
 |---|---|
-| The code | The `main` branch of this repository, after the pull request is merged. Until then, use the `agency-transformation` branch. |
+| The code | The `main` branch of this repository, after the pull requests are merged. Until then, use the `saas-workspaces` branch (multi-company) or `agency-transformation` (single company, shared passwords). |
 | An AI model key | Groq, Claude, OpenAI or Gemini. See *AI model* in [section 4](#4-settings). |
 | A server | 2 GB of memory at least (the embedding model and PyTorch use about 1 GB), 1 CPU, 10 GB of disk. |
 | A domain name | Optional, but HTTPS needs one, e.g. `assistant.example.com`. |
 
-Turn on sign-in before the app is reachable from the internet. Without it,
-anyone who finds the address can read every document and add or delete
-documents. See *Sign-in* in [section 4](#4-settings).
+Sign up your own company as soon as the app starts. The first sign-up on a
+new server is always allowed and becomes the first company's owner; after
+that, new companies can sign up only if you set `ASSISTANT_SIGNUP=open`. See
+*Accounts* in [section 4](#4-settings).
 
 ## 2. Option A: your own Linux server (recommended)
 
@@ -70,8 +71,8 @@ cp .env.example .env
 nano .env
 ```
 
-Fill in an AI model (one option), the two passwords and a secret, and turn on
-HTTPS-only cookies. Example with Groq:
+Fill in an AI model (one option) and a secret, and turn on HTTPS-only
+cookies. Example with Groq:
 
 ```ini
 LLM_PROVIDER=openai
@@ -79,8 +80,6 @@ LLM_MODEL=openai/gpt-oss-120b
 LLM_BASE_URL=https://api.groq.com/openai/v1
 LLM_API_KEY=gsk_your_key
 
-ASSISTANT_PASSWORD=an-employee-password
-ASSISTANT_ADMIN_PASSWORD=a-different-admin-password
 ASSISTANT_SECRET=paste-the-output-of-openssl-rand-hex-32
 ASSISTANT_HTTPS_ONLY=1
 ```
@@ -128,7 +127,8 @@ sudo systemctl reload caddy
 ```
 
 Use your own domain name in place of `assistant.example.com`. Open
-`https://assistant.example.com` and sign in with the admin password. Caddy
+`https://assistant.example.com` and create your company's account straight
+away (see [section 1](#1-before-you-start)). Caddy
 gets the certificate the first time the site is opened, which can take a
 minute.
 
@@ -184,12 +184,15 @@ and one question uses 2,000 to 15,000 tokens. For more than a few people,
 use a paid plan with any of these providers. Only Groq has been tested with
 this app; the Claude setup has not been run.
 
-**Sign-in:**
+**Accounts:**
+
+People sign in with their own email and password. Owners and admins invite
+colleagues from the *Team* page; see [RUNNING.md, section 6](RUNNING.md#6-accounts-companies-and-access).
 
 | Setting | What it does |
 |---|---|
-| `ASSISTANT_PASSWORD` | Password for employees: ask questions. |
-| `ASSISTANT_ADMIN_PASSWORD` | Password for admins: also add and remove documents, see the Admin page. |
+| `ASSISTANT_SIGNUP=open` | Lets new companies sign up on the site. Without it, only the first company can sign up; everyone else joins by invitation. Open it only when you're ready to serve (and pay the AI costs of) new companies. |
+| `ASSISTANT_PRODUCT_NAME` | Your product's name on the sign-in page and browser tab. |
 | `ASSISTANT_SECRET` | Long random text that signs session cookies. Without it, everyone is signed out on every restart. |
 | `ASSISTANT_HTTPS_ONLY=1` | Cookies are only sent over HTTPS. Set it whenever the site uses HTTPS. |
 | `ASSISTANT_QUESTIONS_PER_MINUTE` | Questions per person per minute. Default 20. |
@@ -200,11 +203,11 @@ Never commit `.env` or put keys in the Dockerfile. `.env` is already in
 
 ## 5. Check the deployment
 
-1. `https://your-domain/health` shows `"status": "healthy"`,
-   `"llm_configured": true` and `"auth_required": true`.
-2. The site asks for a password. Signed in with the employee password, you
-   can ask questions but not add or remove documents; with the admin
-   password, you can.
+1. `https://your-domain/health` shows `"status": "healthy"` and
+   `"llm_configured": true`.
+2. The site shows a sign-in page. Create your company's account, then on
+   *Team* invite a member and open the link in a private window: the member
+   can ask questions but not add or remove documents.
 3. As admin, add a file from `data/sample`, ask a question about it, and
    check the answer has a source you can open.
 4. Restart the container (`docker restart knowledge-assistant`) and check the
@@ -257,15 +260,17 @@ use, failed uploads and ratings.
 
 ## 7. Limits to know
 
-- **Run one instance.** Rate limits, the sign-in lockout and the upload queue
-  are kept in the memory of one process. Two instances would each keep their
-  own, and both would write to the same SQLite files.
-- **Everyone signed in can search every document.** There are no per-person
-  accounts or per-document permissions; everyone in a role shares one
-  password. Don't add documents that only some people may see, such as real
-  payslips.
+- **Run one instance.** Rate limits, the sign-in lockout and the upload
+  queues are kept in the memory of one process, and each company's data is in
+  SQLite files. That suits dozens of small companies on one server; hundreds
+  would need PostgreSQL and a shared vector database.
+- **New uploads are open to the whole company.** Limit sensitive files, such
+  as payslips, to a group on the *Documents* page straight after adding them.
+- **No emails are sent.** Admins copy invitation links and send them; a
+  forgotten password means removing the person and inviting them again.
+- **No billing.** Charge companies yourself until online payments are added.
 - **Conversations are never deleted** automatically. Remove the volume's
-  `conversations.sqlite` if you need to clear them.
+  `workspaces/<id>/conversations.sqlite` if you need to clear them.
 - **Scanned PDFs, PDF tables without ruling lines and `.xls` files** are not
   read as tables.
 - **Check figures before relying on them.** The app shows how each figure was

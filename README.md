@@ -104,11 +104,12 @@ answer is unsourced and lists the documents it looked at.
 - Dashboard, admin log and answer ratings, built only from real activity.
 - Streaming: tool calls and answer text appear as the agent works.
 - Conversation memory persisted in SQLite; recent conversations in the UI.
-- Optional sign-in with employee and admin roles, lockout after repeated wrong
-  passwords, rate limits, and conversations private to the browser that
-  started them.
+- Multi-company (SaaS): each company has its own workspace (documents, index,
+  tables, conversations, logs), personal accounts with owner, admin and member
+  roles, invitation links, groups and per-document access, and its own name,
+  colour and logo. Sign-in lockout, rate limits, private conversations.
 - Pluggable LLM through LangChain: Claude, OpenAI, Gemini, Groq or Ollama.
-- Docker image, GitHub Actions CI, 184 backend and 9 frontend tests.
+- Docker image, GitHub Actions CI, 204 backend and 9 frontend tests.
 - Evaluation sets for retrieval, answer quality and accounts.
 
 | Path | Contents |
@@ -117,12 +118,13 @@ answer is unsourced and lists the documents it looked at.
 | `backend/app/rag/llm.py` | LangChain chat model selection and citation handling |
 | `backend/app/rag/generator.py` | One-shot RAG answers (`/query`) |
 | `backend/app/services/` | Loading, chunking, embeddings, FAISS store, BM25, upload queue, tables, accounting, activity log |
-| `backend/app/api/` | FastAPI endpoints: documents, chat, activity |
-| `backend/app/core/` | Sign-in, limits, response headers, request log, settings |
+| `backend/app/api/` | FastAPI endpoints: documents, chat, activity, access groups, branding |
+| `backend/app/core/` | Accounts and sign-in, limits, response headers, request log, settings |
+| `backend/app/services/platform.py`, `workspace.py` | Companies, people, invitations, groups; each company's own data |
 | `backend/app/main.py` | Startup and wiring |
 | `frontend/` | React web app |
 | `evaluation/` | Eval cases and runners |
-| `docs/` | BRD and FRD (Word), audit, delivery report |
+| `docs/` | BRD and FRD (Word), audit, delivery report; `docs/sales/` product sheet, demo script, pricing and terms template |
 
 ## Results
 
@@ -234,14 +236,15 @@ are dropped and need adding again.
 ## Activity
 
 Questions, timings, token use, uploads and answer ratings are recorded in
-`data/app.sqlite`. The Dashboard shows totals to everyone signed in; only admins
-see individual questions.
+each company's `app.sqlite`. The Dashboard shows totals to everyone signed in;
+only admins see individual questions.
 
 ## Before using it with real people
 
-- Turn on sign-in ([RUNNING.md, section 6](RUNNING.md#6-optional-require-sign-in));
-  without it every visitor is an admin.
-- Everyone signed in can search **every** document. There are no per-person
-  permissions, so don't add files only some people may see, such as salaries.
+- Sign up the first company yourself, before anyone else can reach the site:
+  the first sign-up on a new server is always allowed
+  ([RUNNING.md, section 6](RUNNING.md#6-accounts-companies-and-access)).
+- New uploads are open to everyone in the company. Limit sensitive files, such
+  as salaries, to a group straight after adding them.
 - With a hosted model, questions and the passages found are sent to that provider.
 - Conversations and the question log are kept until you delete them.
