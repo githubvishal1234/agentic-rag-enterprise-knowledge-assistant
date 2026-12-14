@@ -1,0 +1,10 @@
+Solvane Foods (fictional test data)
+Warehouse and Logistics - payroll notes, July to September 2025
+Department head: Joseph Kurian
+
+Headcount: 6 people were paid during the quarter.
+Bonus: no bonus was paid to this department in the quarter.
+Overtime: 164 hours were approved in the quarter, because of weekend deliveries before the festival season. The department head does not receive overtime.
+  July 2025: 62 hours
+  August 2025: 48 hours
+  September 2025: 54 hours

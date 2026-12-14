@@ -1,0 +1,7 @@
+Solvane Foods (fictional test data)
+Engineering - payroll notes, July to September 2025
+Department head: Ishaan Varma
+
+Headcount: 6 people were paid during the quarter.
+Bonus: Ishaan Varma approved a one-time bonus of 10 percent of basic pay, paid in September 2025, for the new ordering app going live on 4 September 2025.
+Overtime: this department is not eligible for overtime pay.

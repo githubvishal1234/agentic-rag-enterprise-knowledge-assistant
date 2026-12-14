@@ -198,6 +198,11 @@ sheets, profit and loss, trial balances and common ratios are computed in Python
 with decimal arithmetic. The model chooses what to compute; it never does the
 sums. "How this was calculated" under an answer shows the query or statement.
 Try it with [data/sample/general_ledger.csv](data/sample/general_ledger.csv).
+For a bulk test, add the folder `data/payroll_test/payroll_documents` (43
+files of a fictional company's payroll across eight departments, in every
+supported format) with **Add a folder**, then ask the questions in
+[payroll_test_questions.md](data/payroll_test/payroll_test_questions.md),
+which also has the answers.
 
 Know the limits:
 

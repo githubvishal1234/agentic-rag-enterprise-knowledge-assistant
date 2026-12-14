@@ -1,0 +1,22 @@
+Solvane Foods (fictional test data) - Sales payroll register,,,,,,,,,,,,,,
+"July to September 2025, amounts in Rs.",,,,,,,,,,,,,,
+,,,,,,,,,,,,,,
+Month,Employee ID,Employee Name,Designation,Department,Basic,HRA,Allowances,Overtime,Bonus,Gross Pay,PF,Professional Tax,TDS,Net Pay
+July 2025,SF-SAL-01,Meher Daruwala,Sales Manager,Sales,95000,38000,9500,0,0,142500,11400,200,14250,116650
+August 2025,SF-SAL-01,Meher Daruwala,Sales Manager,Sales,95000,38000,9500,0,0,142500,11400,200,14250,116650
+September 2025,SF-SAL-01,Meher Daruwala,Sales Manager,Sales,95000,38000,9500,0,19000,161500,11400,200,24225,125675
+July 2025,SF-SAL-02,Nisha Patil,Area Sales Lead,Sales,64000,25600,6400,0,0,96000,7680,200,4800,83320
+August 2025,SF-SAL-02,Nisha Patil,Area Sales Lead,Sales,64000,25600,6400,0,0,96000,7680,200,4800,83320
+September 2025,SF-SAL-02,Nisha Patil,Area Sales Lead,Sales,64000,25600,6400,0,12800,108800,7680,200,10880,90040
+July 2025,SF-SAL-03,Imran Oommen,Area Sales Lead,Sales,61000,24400,6100,0,0,91500,7320,200,4575,79405
+August 2025,SF-SAL-03,Imran Oommen,Area Sales Lead,Sales,61000,24400,6100,0,0,91500,7320,200,4575,79405
+September 2025,SF-SAL-03,Imran Oommen,Area Sales Lead,Sales,61000,24400,6100,0,12200,103700,7320,200,10370,85810
+July 2025,SF-SAL-04,Suresh Nambiar,Sales Executive,Sales,38000,15200,3800,0,0,57000,4560,200,2850,49390
+August 2025,SF-SAL-04,Suresh Nambiar,Sales Executive,Sales,38000,15200,3800,0,0,57000,4560,200,2850,49390
+September 2025,SF-SAL-04,Suresh Nambiar,Sales Executive,Sales,38000,15200,3800,0,7600,64600,4560,200,3230,56610
+July 2025,SF-SAL-05,Hemant Shetty,Sales Executive,Sales,36000,14400,3600,0,0,54000,4320,200,2700,46780
+August 2025,SF-SAL-05,Hemant Shetty,Sales Executive,Sales,36000,14400,3600,0,0,54000,4320,200,2700,46780
+September 2025,SF-SAL-05,Hemant Shetty,Sales Executive,Sales,36000,14400,3600,0,7200,61200,4320,200,3060,53620
+August 2025,SF-SAL-06,Pallavi Mistry,Sales Executive,Sales,35000,14000,3500,0,0,52500,4200,200,2625,45475
+September 2025,SF-SAL-06,Pallavi Mistry,Sales Executive,Sales,35000,14000,3500,0,7000,59500,4200,200,2975,52125
+Total,,,,,952000,380800,95200,0,65800,1493800,114240,3400,115715,1260445

@@ -23,6 +23,7 @@ class ScriptedModel(BaseChatModel):
     replies: list = Field(default_factory=list)
     requests: list = Field(default_factory=list)
     bound_tools: list = Field(default_factory=list)
+    tools_per_request: list = Field(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
@@ -34,10 +35,12 @@ class ScriptedModel(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.requests.append(messages)
+        self.tools_per_request.append(self.bound_tools)
         return ChatResult(generations=[ChatGeneration(message=self.replies.pop(0))])
 
     def _stream(self, messages, stop=None, run_manager=None, **kwargs):
         self.requests.append(messages)
+        self.tools_per_request.append(self.bound_tools)
         reply = self.replies.pop(0)
 
         words = reply.content.split(" ") if reply.content else []
@@ -62,7 +65,12 @@ def calls(*specs):
 @pytest.fixture
 def model(monkeypatch):
     scripted = ScriptedModel()
-    monkeypatch.setattr(llm, "get_chat_model", lambda: scripted)
+
+    def fresh():
+        scripted.bound_tools = []  # as a new model: no tools until bound
+        return scripted
+
+    monkeypatch.setattr(llm, "get_chat_model", fresh)
     return scripted
 
 
@@ -170,6 +178,19 @@ def test_conversation_memory(agent, model):
     assert [m.type for m in model.requests[2]] == ["system", "human"]
 
 
+def test_the_last_round_answers_from_what_was_found(agent, model):
+    model.replies = [
+        *(calls(("search_documents", {"query": f"try {n}"})) for n in range(rag_agent.MAX_TOOL_ROUNDS)),
+        AIMessage("Partly: found A, could not check B."),
+    ]
+
+    result = ask(agent, "A and B?")
+
+    assert result["answer"] == "Partly: found A, could not check B."
+    assert [bool(tools) for tools in model.tools_per_request] == [True] * rag_agent.MAX_TOOL_ROUNDS + [False]
+    assert rag_agent.FINAL_ROUND_PROMPT in model.requests[-1][0].content
+
+
 def test_endless_tool_calls_end_the_turn_cleanly(agent, model):
     model.replies = [
         calls(("search_documents", {"query": f"try {n}"}))
@@ -183,7 +204,7 @@ def test_endless_tool_calls_end_the_turn_cleanly(agent, model):
 
     # Near the limit the model is told to answer with what it has.
     told = [rag_agent.WRAP_UP_PROMPT in request[0].content for request in model.requests]
-    assert told == [n >= rag_agent.MAX_LOOKUP_ROUNDS for n in range(rag_agent.MAX_TOOL_ROUNDS + 1)]
+    assert told == [rag_agent.MAX_LOOKUP_ROUNDS <= n < rag_agent.MAX_TOOL_ROUNDS for n in range(rag_agent.MAX_TOOL_ROUNDS + 1)]
     # And the tools stop looking things up.
     stopped = [m.content == rag_agent.LOOKUPS_USED for m in tool_messages(model.requests[-1])]
     assert stopped == [n >= rag_agent.MAX_LOOKUP_ROUNDS for n in range(rag_agent.MAX_TOOL_ROUNDS)]

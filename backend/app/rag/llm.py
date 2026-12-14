@@ -119,7 +119,8 @@ def parse_citations(text: str, passages: dict[str, dict]) -> tuple[str, list[dic
     Unknown keys are dropped.
     """
 
-    text = TOOL_CITATION.sub("", text)
+    # Models sometimes put invisible characters inside a key: [\u200bfile.pdf#0].
+    text = TOOL_CITATION.sub("", re.sub("[\u200b-\u200d\u2060\ufeff]", "", text))
     citations: list[dict] = []
     segments: list[dict] = []
     position = 0

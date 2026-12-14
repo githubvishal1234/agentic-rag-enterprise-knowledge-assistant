@@ -57,7 +57,9 @@ TABLE_PROMPT = (
     "that affects the figure. Documents may belong to different companies or "
     "years: choose the table whose file name or title matches the question, "
     "never mix them, and name the document in the answer. If it is unclear "
-    "which one is meant, ask. Never add a currency the data does not state. For ratios or growth, get the inputs from these tools and then "
+    "which one is meant, ask. For a figure across several tables with the "
+    "same columns, such as one register per department, write one query that "
+    "combines them with UNION ALL instead of one query per table. Never add a currency the data does not state. For ratios or growth, get the inputs from these tools and then "
     "use calculate. Cite the key given with each tool's result."
 )
 
@@ -101,6 +103,14 @@ WRAP_UP_PROMPT = (
     " You have used most of your lookups for this question. Do not call any "
     "more tools. Answer now from the results you have; if they do not contain "
     "the answer, say that you could not find it in the documents."
+)
+
+# The last round offers no tools, so the model answers from what it found
+# instead of the work being thrown away.
+FINAL_ROUND_PROMPT = (
+    " This is your last step and no tools are available. Answer from the "
+    "results above, and say plainly which parts of the question you could "
+    "not check."
 )
 
 GAVE_UP_ANSWER = (
@@ -314,12 +324,24 @@ def build_agent(
         """List the tables found in the documents: table name, file, columns
         (as used in SQL), number of rows, and notes about the data."""
 
-        return "\n\n".join(
-            f"{table['name']} (from {describe(table)}; {table['row_count']} rows)\n"
-            + ", ".join(f"{c['name']} {c['type']}" for c in table["columns"])
-            + "".join(f"\nNote: {note}" for note in table["notes"])
-            for table in tables.tables()
-        ) or "There are no tables."
+        found = tables.tables()
+        shapes: dict[tuple, list[str]] = {}
+        for table in found:
+            shapes.setdefault(tuple(c["name"] for c in table["columns"]), []).append(table["name"])
+        alike = [
+            "Same columns, so one query can combine them with UNION ALL "
+            f"(check they belong to the same company and period): {', '.join(names)}"
+            for names in shapes.values() if len(names) > 1
+        ]
+        return "\n\n".join([
+            *(
+                f"{table['name']} (from {describe(table)}; {table['row_count']} rows)\n"
+                + ", ".join(f"{c['name']} {c['type']}" for c in table["columns"])
+                + "".join(f"\nNote: {note}" for note in table["notes"])
+                for table in found
+            ),
+            *alike,
+        ]) or "There are no tables."
 
     @tool(response_format="content_and_artifact")
     def query_table(sql: str, state: Annotated[dict, InjectedState]) -> tuple[str, dict]:
@@ -386,7 +408,10 @@ def build_agent(
     def call_model(state: MessagesState, config: RunnableConfig) -> dict:
         # Without tables the model gets the same prompt and tools as before.
         has_tables = tables is not None and bool(tables.tables())
-        model = llm.get_chat_model().bind_tools(tools if has_tables else document_tools)
+        last_round = rounds_used(state["messages"]) >= MAX_TOOL_ROUNDS
+        model = llm.get_chat_model()
+        if not last_round:
+            model = model.bind_tools(tools if has_tables else document_tools)
         prompt = SYSTEM_PROMPT + (TABLE_PROMPT if has_tables else "") + llm.CITATION_INSTRUCTIONS
         if has_tables and needs_statement(state["messages"]):
             prompt += STATEMENT_PROMPT
@@ -394,7 +419,7 @@ def build_agent(
             rounds_used(state["messages"]) >= WRAP_UP_AFTER
             or rounds_used(state["messages"], LOOKUPS) >= MAX_LOOKUP_ROUNDS
         ):
-            prompt += WRAP_UP_PROMPT
+            prompt += FINAL_ROUND_PROMPT if last_round else WRAP_UP_PROMPT
         messages = [SystemMessage(prompt), *state["messages"]]
 
         if config["configurable"].get("stream_text"):

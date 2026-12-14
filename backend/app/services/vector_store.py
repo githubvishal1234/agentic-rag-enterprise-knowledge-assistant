@@ -5,7 +5,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from app.models.document import Document
+from app.models.document import Document, search_text
 from app.services.bm25 import BM25
 from app.services.embedding_service import EmbeddingService
 
@@ -26,7 +26,7 @@ class FaissVectorStore:
         # ponytail: rebuilt from scratch on every add/load, fine for small
         # corpora; make BM25 incremental if ingestion gets slow.
         self.keyword_index = BM25(
-            [document.page_content for document in self.documents]
+            [search_text(document) for document in self.documents]
         )
 
     

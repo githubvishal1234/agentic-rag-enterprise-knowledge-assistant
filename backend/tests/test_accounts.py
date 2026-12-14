@@ -1,5 +1,6 @@
 """Figures from account documents. Expected values are worked out by hand."""
 
+from pathlib import Path
 from threading import Lock
 
 import pytest
@@ -248,6 +249,26 @@ def test_agent_answers_from_tables(ledger, model, docs_dir, embedding_service): 
     assert refused.status == "error" and "only SELECT" in refused.content
     assert result["citations"][0]["source"] == "general_ledger.csv"
     assert [w["kind"] for w in result["workings"]] == ["query", "statement"]
+
+
+def test_tables_with_the_same_columns_are_totalled_in_one_query(tmp_path, model, embedding_service):  # noqa: F811
+    store = TableStore(tmp_path / "t.sqlite")
+    for name, rows in [
+        ("sales.csv", [["Name", "Pay"], ["A", "100"], ["B", "50"]]),
+        ("finance.csv", [["Name", "Pay"], ["C", "25"]]),
+        ("budget.csv", [["Department", "Budget"], ["Sales", "200"]]),
+    ]:
+        store.add(name, [clean_table(rows, name, Path(name).stem)])
+    agent = rag_agent.build_agent(FaissVectorStore(embedding_service), Lock(), tables=store)
+    union = "SELECT SUM(pay) AS total FROM (SELECT pay FROM sales UNION ALL SELECT pay FROM finance)"
+    model.replies = [calls(("list_tables", {})), calls(("query_table", {"sql": union})), AIMessage("175")]
+
+    ask(agent, "Total pay across departments?")
+
+    [listing] = tool_messages(model.requests[1])
+    assert listing.content.endswith("UNION ALL (check they belong to the same company and period): finance, sales")
+    [total] = tool_messages(model.requests[2])[1:]
+    assert "total\n175.0" in total.content and "finance.csv" in total.content and "sales.csv" in total.content
 
 
 def test_companies_are_never_mixed(ledger, model, docs_dir, embedding_service):  # noqa: F811
