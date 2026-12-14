@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import access, activity, branding, chat, documents, operator
+from app.api import access, activity, branding, chat, company, documents, operator
 from app.core import auth
 from app.core.security import RateLimiter, RequestContext, RequestLimits, set_up_logging
 from app.core.settings import number_setting, setting
@@ -69,6 +69,7 @@ app.include_router(activity.router)
 app.include_router(access.router)
 app.include_router(branding.router)
 app.include_router(operator.router)
+app.include_router(company.router)
 
 
 @app.get("/health")

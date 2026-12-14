@@ -164,6 +164,16 @@ class Platform:
             "FROM workspaces w ORDER BY w.created"
         )
 
+    def delete_workspace(self, workspace_id: str) -> None:
+        """Every record of a company: people, invitations, groups, access."""
+
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM document_access WHERE workspace_id = ?", (workspace_id,))
+            db.execute("DELETE FROM groups WHERE workspace_id = ?", (workspace_id,))
+            db.execute("DELETE FROM invites WHERE workspace_id = ?", (workspace_id,))
+            db.execute("DELETE FROM users WHERE workspace_id = ?", (workspace_id,))
+            db.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+
     def set_plan(self, workspace_id: str, **changes) -> None:
         """Operator changes: status, plan name and limits (None = no limit)."""
 

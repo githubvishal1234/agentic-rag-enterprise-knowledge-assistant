@@ -20,11 +20,11 @@ export default function Operator({ me, onExpired }) {
   const [editing, setEditing] = useState(null);
   const [problem, setProblem] = useState(null);
 
-  async function change(id, body) {
+  async function change(id, body, method = "PATCH") {
     setProblem(null);
     try {
       await request(`/operator/workspaces/${id}`, {
-        method: "PATCH",
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
@@ -71,6 +71,21 @@ export default function Operator({ me, onExpired }) {
                 ) : (
                   <div className="team-actions">
                     <button className="text-button" onClick={() => setEditing(company.id)}>Change plan</button>
+                    {company.id !== me.workspaceId && (
+                      <button
+                        className="text-button danger"
+                        onClick={() => {
+                          const typed = window.prompt(
+                            `This deletes ${company.name}'s documents, conversations, people and logs for good. Type ${company.name} to confirm.`,
+                          );
+                          if (typed) {
+                            change(company.id, { company: typed }, "DELETE");
+                          }
+                        }}
+                      >
+                        Delete
+                      </button>
+                    )}
                     {company.id !== me.workspaceId && (
                       company.status === "suspended" ? (
                         <button className="text-button" onClick={() => change(company.id, { status: "active" })}>

@@ -99,6 +99,15 @@ class Workspaces:
                 self.open[workspace_id] = Workspace(self.folder(workspace_id), self.embedding_service, plan, limit_access)
             return self.open[workspace_id]
 
+    def delete(self, workspace_id: str) -> None:
+        """Close a workspace and delete its folder: documents, index, logs."""
+
+        with self.lock:
+            workspace = self.open.pop(workspace_id, None)
+            if workspace:
+                workspace.close()
+            shutil.rmtree(self.folder(workspace_id), ignore_errors=True)
+
     def close_all(self) -> None:
         with self.lock:
             for workspace in self.open.values():

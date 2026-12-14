@@ -54,6 +54,28 @@ class Plan(BaseModel):
     max_questions_month: int | None = Limit
 
 
+class Confirm(BaseModel):
+    company: str
+
+
+@router.delete("/workspaces/{workspace_id}")
+def delete_company(workspace_id: str, body: Confirm, request: Request, me: dict = Depends(require_operator)):
+    """Delete a company and everything it stored, e.g. when its contract
+    ends. Can't be undone; the company's name must be typed to confirm."""
+
+    from app.api.company import erase
+
+    company = request.app.state.platform.workspace(workspace_id)
+    if company is None:
+        raise HTTPException(404, "No such company")
+    if workspace_id == me["workspace_id"]:
+        raise HTTPException(400, "You can't delete your own company")
+    if body.company.strip() != company["name"]:
+        raise HTTPException(400, "Type the company's name exactly to confirm")
+    erase(request, workspace_id)
+    return {"deleted": workspace_id}
+
+
 @router.patch("/workspaces/{workspace_id}")
 def change_plan(workspace_id: str, body: Plan, request: Request, me: dict = Depends(require_operator)):
     """Only the fields sent change; a limit sent as null removes it."""

@@ -298,6 +298,9 @@ export default function Workspace({ user, company, brand, operator, onBrandChang
         <Team me={user} onExpired={onExpired} />
       ) : page === "settings" ? (
         <Settings
+          owner={user.role === "owner"}
+          company={company}
+          onDeleted={onSignOut}
           brand={admin ? brand : null}
           onBrandChange={onBrandChange}
           onExpired={onExpired}
