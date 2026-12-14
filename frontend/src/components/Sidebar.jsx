@@ -1,19 +1,26 @@
-// Two lines of text, one of them highlighted: what every answer does.
-export function Brand() {
+import { isAdmin, ROLE_NAMES } from "../roles.js";
+
+// The company's logo and name when it has a logo; otherwise the product's
+// mark (two lines of text, one highlighted: what every answer does) and name.
+export function Brand({ name, logo = null }) {
   return (
     <span className="brand">
-      <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
-        <rect x="1" y="11" width="22" height="9" fill="var(--highlight)" />
-        <path d="M4 5.5h20M4 24.5h11" stroke="currentColor" strokeWidth="2.5" />
-        <path d="M4 15.5h16" stroke="var(--ink)" strokeWidth="2.5" />
-      </svg>
-      <span>Enterprise Knowledge Assistant</span>
+      {logo ? (
+        <img className="brand-logo" src={logo} alt="" />
+      ) : (
+        <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="1" y="11" width="22" height="9" fill="var(--highlight)" />
+          <path d="M4 5.5h20M4 24.5h11" stroke="currentColor" strokeWidth="2.5" />
+          <path d="M4 15.5h16" stroke="var(--ink)" strokeWidth="2.5" />
+        </svg>
+      )}
+      <span>{name}</span>
     </span>
   );
 }
 
 export default function Sidebar({
-  page, role, documentCount, history, currentThread, busy, onOpen, onNew, onSignOut,
+  page, user, company, brand, documentCount, history, currentThread, busy, onOpen, onNew, onSignOut,
 }) {
   const conversations = (
     <ul className="history-list">
@@ -38,7 +45,10 @@ export default function Sidebar({
 
   return (
     <header className="sidebar">
-      <Brand />
+      <Brand
+        name={brand?.has_logo ? company : brand?.product}
+        logo={brand?.has_logo ? `/branding/logo?v=${brand.logoVersion ?? 0}` : null}
+      />
 
       <nav aria-label="Main">
         <a href="#/" aria-current={page === "assistant" ? "page" : undefined}>Assistant</a>
@@ -47,7 +57,10 @@ export default function Sidebar({
           {documentCount > 0 && <span className="nav-count">{documentCount}</span>}
         </a>
         <a href="#/dashboard" aria-current={page === "dashboard" ? "page" : undefined}>Dashboard</a>
-        {role === "admin" && (
+        {isAdmin(user.role) && (
+          <a href="#/team" aria-current={page === "team" ? "page" : undefined}>Team</a>
+        )}
+        {isAdmin(user.role) && (
           <a href="#/admin" aria-current={page === "admin" ? "page" : undefined}>Admin</a>
         )}
         <a href="#/settings" aria-current={page === "settings" ? "page" : undefined}>Settings</a>
@@ -72,12 +85,13 @@ export default function Sidebar({
         </>
       )}
 
-      {onSignOut && (
-        <div className="account">
-          <span>Signed in as {role === "admin" ? "an admin" : "an employee"}</span>
-          <button onClick={onSignOut}>Sign out</button>
-        </div>
-      )}
+      <div className="account">
+        <span title={user.email}>
+          {user.name}
+          {company && <span className="account-company">{company} · {ROLE_NAMES[user.role]}</span>}
+        </span>
+        <button onClick={onSignOut}>Sign out</button>
+      </div>
     </header>
   );
 }

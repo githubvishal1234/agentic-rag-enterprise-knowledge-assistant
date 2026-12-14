@@ -51,6 +51,16 @@
   color: #fff;
 }
 
+/* A company's own logo, on a light tile so dark logos stay visible. */
+.brand-logo {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 2px;
+  object-fit: contain;
+  background: #fff;
+}
+
 .sidebar nav {
   display: grid;
   gap: 2px;
@@ -157,7 +167,21 @@
   border-top: 1px solid var(--ink-raised);
 }
 
+.account > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: #fff;
+}
+
+.account-company {
+  color: var(--ink-text);
+  display: block;
+  font-weight: 400;
+}
+
 .account button {
+  align-self: flex-start;
   padding: 0;
   white-space: nowrap;
   color: #fff;
@@ -288,6 +312,15 @@
 
 .signin form .button {
   margin-top: var(--space-2);
+}
+
+.signin form .hint {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  font-size: var(--text-xs);
+}
+
+.signin form .switch {
+  margin: var(--space-3) 0 0;
 }
 
 /* Tablet: the preview slides over the page instead of squeezing it. */

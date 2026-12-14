@@ -6,16 +6,18 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 
-from app.core.auth import require_admin, require_user
+from app.core.auth import hidden_sources, is_admin, require_admin, require_member, require_user, workspace
 
 router = APIRouter()
 
 MAX_FILES_PER_REQUEST = 100
 
 
-@router.get("/documents", dependencies=[Depends(require_user)])
-def documents(request: Request):
-    state = request.app.state
+@router.get("/documents")
+def documents(request: Request, user: dict = Depends(require_member)):
+    state = workspace(request)
+    hidden = hidden_sources(request)
+    limited = request.app.state.platform.document_groups(user["workspace_id"])
 
     with state.store_lock:
         counts = Counter(
@@ -27,6 +29,8 @@ def documents(request: Request):
     listing = []
 
     for source, chunks in sorted(counts.items()):
+        if source in hidden:
+            continue
         # Size and date come from the stored upload; None if it's missing.
         path = state.data_dir / "documents" / Path(source).name
         stat = path.stat() if path.exists() else None
@@ -36,6 +40,8 @@ def documents(request: Request):
             "tables": table_counts[source],
             "size_bytes": stat.st_size if stat else None,
             "uploaded_at": stat.st_mtime if stat else None,
+            # Which groups may read it (empty: everyone). Only admins see this.
+            **({"groups": limited.get(source, [])} if is_admin(user["role"]) else {}),
         })
 
     return listing
@@ -45,7 +51,9 @@ def documents(request: Request):
 def document_chunks(source: str, request: Request):
     """A document's passages in order, for previewing a cited source."""
 
-    state = request.app.state
+    state = workspace(request)
+    if source in hidden_sources(request):
+        raise HTTPException(404, f"{source} is not in the knowledge base")
 
     with state.store_lock:
         chunks = [
@@ -64,7 +72,7 @@ def document_chunks(source: str, request: Request):
 def ingest(file: UploadFile, request: Request, role: str = Depends(require_admin)):
     """Add one document (or a .zip) and wait until it is searchable."""
 
-    uploads = request.app.state.uploads
+    uploads = workspace(request).uploads
     job = uploads.submit([file], role)
     job["done"].wait()
     files = [entry for entry in job["files"] if entry["status"] != "unpacked"]
@@ -89,7 +97,7 @@ def ingest_batch(files: list[UploadFile], request: Request, role: str = Depends(
     if len(files) > MAX_FILES_PER_REQUEST:
         raise HTTPException(413, f"Send at most {MAX_FILES_PER_REQUEST} files per request")
 
-    uploads = request.app.state.uploads
+    uploads = workspace(request).uploads
     return uploads.snapshot(uploads.submit(files, role))
 
 
@@ -99,13 +107,13 @@ def ingest_jobs(request: Request):
 
     return [
         {**job, "files": [entry for entry in job["files"] if entry["status"] != "added"]}
-        for job in request.app.state.uploads.recent()
+        for job in workspace(request).uploads.recent()
     ]
 
 
 @router.get("/ingest/jobs/{job_id}", dependencies=[Depends(require_admin)])
 def ingest_job(job_id: str, request: Request):
-    job = request.app.state.uploads.get(job_id)
+    job = workspace(request).uploads.get(job_id)
     if job is None:
         raise HTTPException(404, "No such upload job")
     return job
@@ -113,7 +121,7 @@ def ingest_job(job_id: str, request: Request):
 
 @router.delete("/documents/{source}", dependencies=[Depends(require_admin)])
 def delete_document(source: str, request: Request):
-    state = request.app.state
+    state = workspace(request)
 
     with state.store_lock:
         removed = state.store.remove_source(source)
@@ -130,5 +138,8 @@ def delete_document(source: str, request: Request):
 
         # Base name only, as in uploads, so this can't reach outside the folder.
         (state.data_dir / "documents" / Path(source).name).unlink(missing_ok=True)
+
+    # A later upload with this name starts open to everyone, as uploads do.
+    request.app.state.platform.set_document_groups(require_member(request)["workspace_id"], source, [])
 
     return {"source": source, "removed_chunks": removed}

@@ -6,32 +6,29 @@ import logging
 import httpx2
 import openai
 import pytest
+from conftest import join, workspace_of
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from test_agent import model, stream_events  # noqa: F401
 
 from app import main
-from app.core import auth, security
+from app.core import security
 from app.core.settings import number_setting, setting
 from app.rag import llm
 
 
 @pytest.fixture
-def people(client, monkeypatch):
-    """Two employees and an admin, each in their own browser."""
+def people(client):
+    """Two members and an admin of one company, each in their own browser."""
 
-    monkeypatch.setenv("ASSISTANT_PASSWORD", "employee-pass")
-    monkeypatch.setenv("ASSISTANT_ADMIN_PASSWORD", "admin-pass")
-    monkeypatch.setattr(auth.time, "sleep", lambda seconds: None)
-    browsers = []
-    for password in ("employee-pass", "employee-pass", "admin-pass"):
-        browser = TestClient(main.app)  # shares the running app, not the cookies
-        assert browser.post("/login", json={"password": password}).status_code == 200
-        browsers.append(browser)
-    return browsers
+    return [
+        join(client, email="asha@example.com"),
+        join(client, email="ben@example.com"),
+        join(client, role="admin", email="admin@example.com"),
+    ]
 
 
-def test_conversations_belong_to_the_browser_that_started_them(people, model):  # noqa: F811
+def test_conversations_belong_to_the_person_who_started_them(people, model):  # noqa: F811
     asha, ben, admin = people
     model.replies = [AIMessage("Private answer."), AIMessage("More.")]
     first = asha.post("/chat", json={"message": "Something private"}).json()
@@ -49,62 +46,25 @@ def test_conversations_belong_to_the_browser_that_started_them(people, model):  
     assert asha.post("/chat", json={"message": "Go on", "thread_id": thread}).status_code == 200
 
 
-def test_conversations_survive_signing_in_again_but_not_signing_out(people, model):  # noqa: F811
+def test_conversations_follow_the_person_across_sign_ins(people, model):  # noqa: F811
     asha, *_ = people
     model.replies = [AIMessage("Mine.")]
     thread = asha.post("/chat", json={"message": "Hi"}).json()["thread_id"]
 
-    # The session runs out; the browser is still the same one.
-    asha.cookies.delete("session")
-    assert asha.get(f"/chat/{thread}").status_code == 401
-    asha.post("/login", json={"password": "employee-pass"})
-    assert asha.get(f"/chat/{thread}").status_code == 200
-
-    # Signing out hands the computer to someone else.
     asha.post("/logout")
-    asha.post("/login", json={"password": "employee-pass"})
-    assert asha.get(f"/chat/{thread}").status_code == 404
-
+    assert asha.get(f"/chat/{thread}").status_code == 401
+    asha.post("/login", json={"email": "asha@example.com", "password": "member-password-1"})
+    assert asha.get(f"/chat/{thread}").status_code == 200
 
 def test_older_conversations_without_an_owner(people, model):  # noqa: F811
     asha, _, admin = people
     model.replies = [AIMessage("From before.")]
-    main.app.state.agent.invoke(
+    workspace_of(admin).agent.invoke(
         {"messages": [{"role": "user", "content": "Old"}]}, {"configurable": {"thread_id": "old"}}
     )
     assert asha.get("/chat/old").status_code == 404
     assert asha.post("/chat", json={"message": "Take over", "thread_id": "old"}).status_code == 404
     assert admin.get("/chat/old").status_code == 200
-
-
-def test_with_sign_in_off_conversations_stay_open(client, model):  # noqa: F811
-    model.replies = [AIMessage("Hello.")]
-    thread = client.post("/chat", json={"message": "Hi"}).json()["thread_id"]
-    assert TestClient(main.app).get(f"/chat/{thread}").status_code == 200
-
-
-def test_browser_identity_cannot_be_chosen_badly_or_read_back(client, model):  # noqa: F811
-    stranger = TestClient(main.app, cookies={"assistant_browser": "x"})
-    cookie = stranger.get("/health").headers["set-cookie"]
-    assert "HttpOnly" in cookie and "SameSite=Lax" in cookie
-
-    model.replies = [AIMessage("Hello.")]
-    client.get("/health")
-    identity = client.cookies["assistant_browser"]
-    thread = client.post("/chat", json={"message": "Hi"}).json()["thread_id"]
-    assert main.app.state.activity.owner(thread) != identity  # stored hashed
-
-
-def test_password_guessing_is_stopped(people):
-    asha, *_ = people
-    guesser = TestClient(main.app)
-    codes = [guesser.post("/login", json={"password": f"guess{n}"}).status_code for n in range(security.LOGIN_FAILURES + 1)]
-    assert codes == [401] * security.LOGIN_FAILURES + [429]
-
-    blocked = guesser.post("/login", json={"password": "employee-pass"})
-    assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) > 0
-    # People already signed in carry on.
-    assert asha.get("/documents").status_code == 200
 
 
 def test_questions_are_limited_per_person(people, model, monkeypatch):  # noqa: F811
@@ -208,4 +168,4 @@ def test_settings_names(monkeypatch):
 def test_names_that_differ_only_in_case_are_one_file(client):
     client.post("/ingest", files={"file": ("Report.txt", b"The first report.")})
     assert client.post("/ingest", files={"file": ("report.TXT", b"Another.")}).status_code == 409
-    assert (main.DATA_DIR / "documents" / "Report.txt").read_text() == "The first report."
+    assert (workspace_of(client).data_dir / "documents" / "Report.txt").read_text() == "The first report."

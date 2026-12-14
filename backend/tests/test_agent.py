@@ -4,7 +4,6 @@ from threading import Lock
 import anthropic
 import httpx2
 import pytest
-from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
@@ -284,8 +283,8 @@ def test_chat_endpoint_and_history_survive_restart(client, model, docs_dir):
     assert first["answer"] == "Use the approved VPN."
     assert first["tool_calls"] == [{"name": "search_documents", "input": {"query": "VPN"}}]
 
-    from app import main
-    with TestClient(main.app) as restarted:
+    from conftest import restarted_app
+    with restarted_app() as restarted:
         history = restarted.get(f"/chat/{first['thread_id']}").json()
         model.replies = [AIMessage("Yes.")]
         restarted.post("/chat", json={"message": "Is that required?", "thread_id": first["thread_id"]})

@@ -206,15 +206,19 @@ def stop_reason(message) -> str | None:
     return metadata.get("stop_reason") or metadata.get("finish_reason")
 
 
+# The eval company's workspace, set once the app has started.
+WORKSPACE: list = []
+
+
 def run_case(case: dict, app_name: str) -> dict:
     started = time.perf_counter()
 
     with get_usage_metadata_callback() as usage:
         if app_name == "query":
-            output = chat.answer_once(main.app.state, QueryRequest(question=case["question"]))
+            output = chat.answer_once(WORKSPACE[0], QueryRequest(question=case["question"]))
         else:
             output = chat.answer_with_agent(
-                main.app.state, ChatRequest(message=case["question"]), str(uuid4()), "admin"
+                WORKSPACE[0], ChatRequest(message=case["question"]), str(uuid4()), "admin"
             )
 
     latency = time.perf_counter() - started
@@ -222,7 +226,7 @@ def run_case(case: dict, app_name: str) -> dict:
 
     if app_name == "chat":
         config = {"configurable": {"thread_id": output["thread_id"]}}
-        messages = main.app.state.agent.get_state(config).values["messages"]
+        messages = WORKSPACE[0].agent.get_state(config).values["messages"]
         reason = stop_reason(messages[-1])
         trace = agent_trace(messages)
     else:
@@ -421,6 +425,9 @@ def main_cli() -> None:
         main.DATA_DIR = Path(data_dir)
 
         with TestClient(main.app) as http:
+            # A company of its own in the empty data folder.
+            http.post("/signup", json={"company": "Eval", "name": "Eval", "email": "eval@example.com", "password": "eval-password-1"}).raise_for_status()
+            WORKSPACE[:] = [main.app.state.workspaces.get(http.get("/me").json()["workspace"]["id"])]
             for path in sorted(CORPUS_DIR.iterdir()):
                 with path.open("rb") as file:
                     response = http.post("/ingest", files={"file": (path.name, file)})

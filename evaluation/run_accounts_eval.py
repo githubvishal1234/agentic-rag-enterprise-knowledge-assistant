@@ -58,6 +58,9 @@ def run() -> None:
     with tempfile.TemporaryDirectory() as folder:
         main.DATA_DIR = Path(folder)
         with TestClient(main.app) as http:
+            # A company of its own in the empty data folder.
+            http.post("/signup", json={"company": "Eval", "name": "Eval", "email": "eval@example.com", "password": "eval-password-1"}).raise_for_status()
+            workspace = main.app.state.workspaces.get(http.get("/me").json()["workspace"]["id"])
             for name in FILES:
                 http.post("/ingest", files={"file": (name, (ROOT / "data/sample" / name).read_bytes())}).raise_for_status()
 
@@ -65,13 +68,13 @@ def run() -> None:
                 thread_id = str(uuid4())
                 started = time.monotonic()
                 try:
-                    result = chat.answer_with_agent(main.app.state, ChatRequest(message=case["question"]), thread_id, "admin")
+                    result = chat.answer_with_agent(workspace, ChatRequest(message=case["question"]), thread_id, "admin")
                 except Exception as error:  # a failed call is not a wrong answer
                     detail = getattr(error, "detail", error)
                     rows.append({"id": case["id"], "error": str(detail)})
                     print(f"  ERROR {case['id']}: {detail}")
                     continue
-                messages = main.app.state.agent.get_state({"configurable": {"thread_id": thread_id}}).values["messages"]
+                messages = workspace.agent.get_state({"configurable": {"thread_id": thread_id}}).values["messages"]
                 graded = grade(case, result)
                 rows.append({
                     "id": case["id"], "pass": all(graded.values()), **graded,

@@ -196,8 +196,12 @@ class FaissVectorStore:
         self,
         query: str,
         k: int = 4,
+        exclude: frozenset[str] | set[str] = frozenset(),
     ) -> list[dict]:
         """Return the top-k chunks by fusing vector and BM25 rankings.
+
+        Chunks of documents in `exclude` (sources the person may not read)
+        are never returned.
 
         Each chunk scores 1 / (RRF_K + rank) in every ranking it appears
         in, so exact keyword matches (names, codes, acronyms) can surface
@@ -209,10 +213,13 @@ class FaissVectorStore:
         if self.index is None or not self.documents:
             return []
 
-        candidates = max(k, 20)
+        allowed = [d.metadata["source"] not in exclude for d in self.documents]
+        # Enough candidates that excluded chunks can't crowd out allowed ones.
+        candidates = max(k, 20) + allowed.count(False)
 
         vector_ranking = [
             index for index, _ in self._vector_search(query, candidates)
+            if allowed[index]
         ]
 
         keyword_scores = self.keyword_index.scores(query)
@@ -220,7 +227,7 @@ class FaissVectorStore:
             (
                 index
                 for index, score in enumerate(keyword_scores)
-                if score > 0
+                if score > 0 and allowed[index]
             ),
             key=lambda index: keyword_scores[index],
             reverse=True,

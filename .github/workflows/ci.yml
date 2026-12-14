@@ -59,7 +59,8 @@ jobs:
           for i in $(seq 1 60); do curl -sf localhost:8000/health && break; sleep 2; done
           curl -sf localhost:8000/health | grep -q '"status":"healthy"'
           curl -sf localhost:8000/ | grep -q "<title>Enterprise Knowledge Assistant</title>"
-          curl -sf localhost:8000/documents | grep -q '^\[\]$'
+          # Documents need a signed-in account.
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/documents)" = 401
       - name: Container logs
         if: always()
         run: docker logs knowledge-assistant || true

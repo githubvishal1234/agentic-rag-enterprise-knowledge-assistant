@@ -1,25 +1,22 @@
 """What stands in front of every request: size limits, rate limits, response
-headers, the browser's identity and the request log.
+headers and the request log.
 
 The middlewares are plain ASGI so streamed answers pass straight through.
 """
 
-import hashlib
 import json
 import logging
-import re
 import secrets
 import time
 from collections import deque
-from http.cookies import CookieError, SimpleCookie
 from threading import Lock
 
 from fastapi import Depends, HTTPException, Request
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
-from app.core.auth import current_role, require_user
-from app.core.settings import number_setting, setting
+from app.core.auth import current_user, is_admin, require_member
+from app.core.settings import number_setting
 
 logger = logging.getLogger("app.requests")
 
@@ -30,9 +27,6 @@ UPLOAD_PATHS = ("/ingest", "/ingest/batch")
 
 LOGIN_FAILURES = 10
 LOGIN_WINDOW = 15 * 60
-
-BROWSER_COOKIE = "assistant_browser"
-BROWSER_ID = re.compile(r"[\w-]{43}", re.ASCII)
 
 # img-src matters most: an answer is Markdown written by a model that reads
 # uploaded documents, and a remote image in it would be fetched by the
@@ -95,14 +89,13 @@ def client_address(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def limit_questions(request: Request, role: str = Depends(require_user)) -> None:
+def limit_questions(request: Request, user: dict = Depends(require_member)) -> None:
     """Questions cost money and time, so each person gets a steady share.
 
-    Signed-in people are counted by session, so an office behind one address
-    isn't limited as one person.
+    Counted per person, so an office behind one address isn't limited as one.
     """
 
-    key = request.session.get("id") or client_address(request)
+    key = user["id"]
     seconds = request.app.state.limiter.take(
         f"question:{key}", number_setting("QUESTIONS_PER_MINUTE", 20), 60
     )
@@ -111,9 +104,9 @@ def limit_questions(request: Request, role: str = Depends(require_user)) -> None
 
 
 def owner(request: Request) -> str:
-    """This browser's identity, hashed so the log can't be used to become it."""
+    """Who a conversation belongs to: the signed-in person."""
 
-    return hashlib.sha256(request.scope["browser"].encode()).hexdigest()
+    return f"user:{require_member(request)['id']}"
 
 
 class RequestLimits:
@@ -130,9 +123,9 @@ class RequestLimits:
         limit = MAX_JSON_BYTES
         if scope["path"].rstrip("/") in UPLOAD_PATHS:
             limit = MAX_UPLOAD_BYTES
-            role = current_role(Request(scope))
-            if role != "admin":
-                problem = (401, "Sign in to continue") if role is None else (403, "Only admins can do this")
+            user = current_user(Request(scope))
+            if user is None or not is_admin(user["role"]):
+                problem = (401, "Sign in to continue") if user is None else (403, "Only admins can do this")
                 return await JSONResponse({"detail": problem[1]}, problem[0])(scope, receive, send)
 
         too_large = f"The request is larger than {limit // 1024 // 1024} MB"
@@ -155,8 +148,7 @@ class RequestLimits:
 
 
 class RequestContext:
-    """Gives each browser a lasting random identity, adds security headers,
-    and writes one log line per request."""
+    """Adds security headers and writes one log line per request."""
 
     def __init__(self, app):
         self.app = app
@@ -169,15 +161,6 @@ class RequestContext:
         request_id = secrets.token_hex(8)
         status = 500
 
-        cookie = SimpleCookie()
-        try:
-            cookie.load(Headers(scope=scope).get("cookie", ""))
-        except CookieError:
-            pass
-        known = cookie[BROWSER_COOKIE].value if BROWSER_COOKIE in cookie else ""
-        new = not BROWSER_ID.fullmatch(known)
-        scope["browser"] = secrets.token_urlsafe(32) if new else known
-
         async def decorated(message):
             nonlocal status
             if message["type"] == "http.response.start":
@@ -189,8 +172,6 @@ class RequestContext:
                 # The API docs page loads its script from a CDN.
                 if scope["path"] not in ("/docs", "/redoc"):
                     headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
-                if new:
-                    headers.append("Set-Cookie", browser_cookie(scope["browser"]))
             await send(message)
 
         try:
@@ -206,11 +187,6 @@ class RequestContext:
                 "status": status,
                 "ms": round((time.monotonic() - started) * 1000),
             }})
-
-
-def browser_cookie(value: str, max_age: int = 365 * 24 * 3600) -> str:
-    secure = "; Secure" if setting("HTTPS_ONLY") == "1" else ""
-    return f"{BROWSER_COOKIE}={value}; Max-Age={max_age}; Path=/; HttpOnly; SameSite=Lax{secure}"
 
 
 class JsonLines(logging.Formatter):

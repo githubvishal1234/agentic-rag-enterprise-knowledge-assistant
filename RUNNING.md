@@ -12,7 +12,7 @@ equivalents are noted where they differ.
 3. [Choose an AI model and add your key](#3-choose-an-ai-model-and-add-your-key)
 4. [Run the app](#4-run-the-app)
 5. [Use it](#5-use-it)
-6. [Optional: require sign-in](#6-optional-require-sign-in)
+6. [Accounts, companies and access](#6-accounts-companies-and-access)
 7. [Run with Docker](#7-run-with-docker)
 8. [Tests](#8-tests)
 9. [Evaluations](#9-evaluations)
@@ -143,8 +143,8 @@ npm run build --prefix frontend
 Open **http://localhost:8000**. Rebuild after changing anything in `frontend/`.
 
 To let other computers on your network reach it, add `--host 0.0.0.0` and
-open `http://<your-ip>:8000` (allow port 8000 in Windows Firewall), and
-turn on sign-in first ([section 6](#6-optional-require-sign-in)).
+open `http://<your-ip>:8000` (allow port 8000 in Windows Firewall). Create
+your company's account first ([section 6](#6-accounts-companies-and-access)).
 
 ## 5. Use it
 
@@ -169,41 +169,48 @@ turn on sign-in first ([section 6](#6-optional-require-sign-in)).
 If a red notice says answers are off, the backend has no AI model set:
 see [section 3](#3-choose-an-ai-model-and-add-your-key).
 
-## 6. Optional: require sign-in
+## 6. Accounts, companies and access
 
-Sign-in is off by default. To turn it on, set passwords in `.env`:
+Everyone signs in with their own email and password. Each company that signs
+up gets its own **workspace**: its own documents, search index, tables,
+conversations and logs, kept apart from every other company's.
 
-```ini
-ASSISTANT_PASSWORD=choose-an-employee-password
-ASSISTANT_ADMIN_PASSWORD=choose-an-admin-password
-ASSISTANT_SECRET=any-long-random-text
-```
+1. **First sign-up.** On a new server, open the app and choose *Create a
+   company account*. You become that company's **owner**. If the `data` folder
+   already held documents from before accounts existed, they are copied (not
+   moved) into this first company.
+2. **More companies.** After the first, sign-up is closed unless
+   `ASSISTANT_SIGNUP=open` is set in `.env`.
+3. **Colleagues.** On *Team*, create an invitation link (member or admin) and
+   send it. It works once, for 7 days.
+4. **Roles.** Members ask questions and read documents. Admins also add and
+   remove documents, manage people and groups, and see the Admin page. Owners
+   also manage owners; a company always keeps one.
+5. **Who can read what.** On *Team*, create groups (such as HR) and choose
+   their members. On *Documents*, use *Who can read* to limit a document to
+   groups. Others in the company can't list, preview, search or total it, and
+   the assistant can't use it in their answers. Admins and owners read
+   everything. New uploads start open to everyone.
+6. **Branding.** Admins set the company's name, colour and logo in
+   *Settings*. `ASSISTANT_PRODUCT_NAME` sets the product's name on the
+   sign-in page.
 
-- **Employees** can ask questions and read their own conversations.
-- **Admins** can also add and remove documents.
-- `ASSISTANT_SECRET` signs the session cookie. Without it, everyone is
-  signed out whenever the server restarts.
-- Behind HTTPS, also set `ASSISTANT_HTTPS_ONLY=1`.
+Set `ASSISTANT_SECRET` to any long random text, or everyone is signed out
+whenever the server restarts. Behind HTTPS, also set `ASSISTANT_HTTPS_ONLY=1`.
 
-Settings named `POLICY_DESK_...` in an older `.env` still work.
-
-What sign-in gives you:
-
-- Sessions last 8 hours. Ten wrong passwords in 15 minutes block that address
-  until the 15 minutes are over.
-- A conversation belongs to the browser that started it. Nobody else can open,
-  continue or rate it, and signing out gives it up. Admins can still see the
-  questions asked, on the Admin page.
+- Sessions last 8 hours. Ten failed sign-ins in 15 minutes for one address or
+  one email block further tries until the 15 minutes are over.
+- Passwords are stored as salted scrypt hashes, at least 10 characters.
+- A conversation belongs to the person who started it. Admins can see the
+  questions asked in their company on the Admin page.
 - Each person can ask 20 questions a minute (`ASSISTANT_QUESTIONS_PER_MINUTE`).
-
-What it doesn't: everyone in a role shares one password, and everyone who is
-signed in can search every document. Don't add documents that only some
-employees may see.
+- There are no password-reset emails yet: an admin removes the person and
+  sends a new invitation.
 
 Behind a reverse proxy, start uvicorn with `--proxy-headers` and
 `--forwarded-allow-ips` set to the proxy's address; otherwise everyone seems to
-come from one address, and one person's wrong passwords block them all. Run one
-server process: the limits and the upload queue live in its memory.
+come from one address, and one person's failed sign-ins block them all. Run one
+server process: the limits and the upload queues live in its memory.
 
 ## 7. Run with Docker
 
@@ -303,47 +310,58 @@ Interactive docs: **http://localhost:8000/docs**
 
 | Endpoint | What it does | Who |
 |---|---|---|
-| `GET /health` | Status; whether a model and sign-in are configured | anyone |
-| `POST /login`, `POST /logout`, `GET /me` | Sign-in | anyone |
-| `GET /documents` | Files in the knowledge base | employee |
-| `GET /documents/{name}/chunks` | A document's passages | employee |
+| `GET /health` | Status; whether a model is configured | anyone |
+| `POST /signup` | New company and its owner: `{"company", "name", "email", "password"}` | anyone, while sign-up is open |
+| `POST /login`, `POST /logout`, `GET /me` | Sign in and out; who is signed in | anyone |
+| `GET /invites/{token}`, `POST /invites/{token}/accept` | Open and accept an invitation | anyone with the link |
+| `POST /account/password` | Change your password | member |
+| `GET /documents` | Files you may read | member |
+| `GET /documents/{name}/chunks` | A document's passages | member who may read it |
 | `POST /ingest` | Add one file (text, PDF, Word, Excel, CSV or `.zip`) and wait | admin |
 | `POST /ingest/batch` | Queue up to 100 files; returns a job | admin |
 | `GET /ingest/jobs`, `GET /ingest/jobs/{id}` | Progress of uploads | admin |
 | `DELETE /documents/{name}` | Remove a file | admin |
-| `POST /query` | One-shot answer: `{"question", "k"}` | employee |
-| `POST /chat` | Agent answer: `{"message", "thread_id"?}` | employee |
-| `POST /chat/stream` | Same as `/chat`, streamed as Server-Sent Events | employee |
+| `PUT /documents/{name}/access` | Limit to groups: `{"group_ids": [...]}`; `[]` opens it | admin |
+| `POST /query` | One-shot answer: `{"question", "k"}` | member |
+| `POST /chat` | Agent answer: `{"message", "thread_id"?}` | member |
+| `POST /chat/stream` | Same as `/chat`, streamed as Server-Sent Events | member |
 | `GET /chat/{thread_id}` | A conversation so far | whoever started it |
 | `PUT /feedback` | Rate an answer | whoever asked |
-| `GET /stats`, `GET /settings` | Dashboard figures; how the server is set up | employee |
+| `GET /stats`, `GET /settings` | Dashboard figures; your account and the server's setup | member |
+| `GET /team`, `POST /team/invites`, `DELETE /team/invites/{id}` | People and invitations | admin |
+| `PATCH /team/users/{id}`, `DELETE /team/users/{id}` | Change a role; remove someone | admin (owners for owners) |
+| `GET /groups`, `POST /groups`, `PUT /groups/{id}/members`, `DELETE /groups/{id}` | Groups | admin |
+| `GET /branding`, `GET /branding/logo` | Company name, colour, logo | member |
+| `PUT /branding`, `PUT /branding/logo`, `DELETE /branding/logo` | Change them | admin |
 | `GET /admin/queries`, `GET /admin/uploads` | Logs of questions and uploads | admin |
 
-With sign-in off, everyone counts as admin and all conversations are open.
+Everything a person sees and changes is inside their own company.
 Too many requests answer `429` with a `Retry-After` header; a request body over
 1 MB (110 MB for uploads) answers `413`.
 
 Example without the web app:
 
 ```powershell
-curl.exe -F "file=@data/sample/company_it_policy.txt" http://localhost:8000/ingest
-curl.exe -X POST http://localhost:8000/chat -H "Content-Type: application/json" -d '{\"message\": \"What are the password rules?\"}'
+curl.exe -c cookies.txt -X POST http://localhost:8000/login -H "Content-Type: application/json" -d '{\"email\": \"you@example.com\", \"password\": \"your-password\"}'
+curl.exe -b cookies.txt -F "file=@data/sample/company_it_policy.txt" http://localhost:8000/ingest
+curl.exe -b cookies.txt -X POST http://localhost:8000/chat -H "Content-Type: application/json" -d '{\"message\": \"What are the password rules?\"}'
 ```
 
 ## 11. Where data is stored
 
 | Path | Contents |
 |---|---|
-| `data/documents/` | Uploaded files |
-| `data/vectorstore/` | The search index (FAISS + chunk texts) |
-| `data/conversations.sqlite` | Conversations |
-| `data/tables.sqlite` | Tables read from documents, for calculations |
-| `data/app.sqlite` | Question and upload log, ratings, conversation owners |
+| `data/platform.sqlite` | Companies, people (hashed passwords), invitations, groups, who can read what |
+| `data/workspaces/<id>/documents/` | A company's uploaded files |
+| `data/workspaces/<id>/vectorstore/` | Its search index (FAISS + chunk texts) |
+| `data/workspaces/<id>/conversations.sqlite` | Its conversations |
+| `data/workspaces/<id>/tables.sqlite` | Tables read from its documents, for calculations |
+| `data/workspaces/<id>/app.sqlite` | Its question and upload log, ratings, conversation owners |
+| `data/workspaces/<id>/brand/logo` | Its logo |
 | `.env` | Your keys and settings |
 
 All of these are in `.gitignore`. To start over with an empty knowledge
-base, stop the server and delete `data/documents`, `data/vectorstore` and the
-`data/*.sqlite*` files.
+base, stop the server and delete `data/platform.sqlite` and `data/workspaces`.
 
 The server logs one JSON line per request to its console: route, status and
 time, without file names, questions or conversation ids. Each response carries
