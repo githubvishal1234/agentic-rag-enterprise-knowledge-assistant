@@ -3,7 +3,7 @@ import { request } from "../api.js";
 import { Brand } from "../components/Sidebar.jsx";
 
 // Sign in, create a company account, or accept an invitation (#/invite/<token>).
-export default function SignIn({ signupOpen, inviteToken, onSignedIn }) {
+export default function SignIn({ product, signupOpen, inviteToken, onSignedIn }) {
   const [mode, setMode] = useState(inviteToken ? "invite" : "signin");
   // For an invitation: { workspace, role }, or an error.
   const [invite, setInvite] = useState(null);
@@ -71,7 +71,7 @@ export default function SignIn({ signupOpen, inviteToken, onSignedIn }) {
   return (
     <div className="signin">
       <div className="signin-brand">
-        <Brand />
+        <Brand name={product} />
         <p>
           Ask your company's documents. <mark>Check every answer against the
           passage it came from.</mark>

@@ -987,3 +987,54 @@ td .danger {
   gap: var(--space-2);
   align-items: center;
 }
+
+/* Branding */
+
+.branding {
+  margin: var(--space-6) 0;
+}
+
+.colour-row {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.colour-row input[type="color"] {
+  width: 48px;
+  height: 36px;
+  padding: 2px;
+}
+
+.logo-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-top: var(--space-4);
+}
+
+.logo-row .label {
+  width: 100%;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.logo-row .hint {
+  width: 100%;
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+.logo-preview {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border: 1px solid var(--rule);
+}
+
+.logo-row label.button:focus-within {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}

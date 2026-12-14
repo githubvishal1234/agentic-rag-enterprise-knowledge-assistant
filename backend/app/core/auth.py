@@ -180,13 +180,17 @@ def logout(request: Request):
 
 @router.get("/me")
 def me(request: Request):
+    from app.api.branding import branding, product_name
+
     user = current_user(request)
     if user is None:
-        return {"user": None, "workspace": None, "signup_open": signup_open(request)}
+        return {"user": None, "workspace": None, "signup_open": signup_open(request), "product": product_name()}
+    brand = branding(request, user["workspace_id"])
     return {
         "user": {key: user[key] for key in ("id", "name", "email", "role")},
-        "workspace": request.app.state.platform.workspace(user["workspace_id"]),
+        "workspace": {"id": user["workspace_id"], "name": brand["company"], **brand},
         "signup_open": signup_open(request),
+        "product": product_name(),
     }
 
 

@@ -1,21 +1,26 @@
 import { isAdmin, ROLE_NAMES } from "../roles.js";
 
-// Two lines of text, one of them highlighted: what every answer does.
-export function Brand() {
+// The company's logo and name when it has a logo; otherwise the product's
+// mark (two lines of text, one highlighted: what every answer does) and name.
+export function Brand({ name, logo = null }) {
   return (
     <span className="brand">
-      <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
-        <rect x="1" y="11" width="22" height="9" fill="var(--highlight)" />
-        <path d="M4 5.5h20M4 24.5h11" stroke="currentColor" strokeWidth="2.5" />
-        <path d="M4 15.5h16" stroke="var(--ink)" strokeWidth="2.5" />
-      </svg>
-      <span>Enterprise Knowledge Assistant</span>
+      {logo ? (
+        <img className="brand-logo" src={logo} alt="" />
+      ) : (
+        <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="1" y="11" width="22" height="9" fill="var(--highlight)" />
+          <path d="M4 5.5h20M4 24.5h11" stroke="currentColor" strokeWidth="2.5" />
+          <path d="M4 15.5h16" stroke="var(--ink)" strokeWidth="2.5" />
+        </svg>
+      )}
+      <span>{name}</span>
     </span>
   );
 }
 
 export default function Sidebar({
-  page, user, company, documentCount, history, currentThread, busy, onOpen, onNew, onSignOut,
+  page, user, company, brand, documentCount, history, currentThread, busy, onOpen, onNew, onSignOut,
 }) {
   const conversations = (
     <ul className="history-list">
@@ -40,7 +45,10 @@ export default function Sidebar({
 
   return (
     <header className="sidebar">
-      <Brand />
+      <Brand
+        name={brand?.has_logo ? company : brand?.product}
+        logo={brand?.has_logo ? `/branding/logo?v=${brand.logoVersion ?? 0}` : null}
+      />
 
       <nav aria-label="Main">
         <a href="#/" aria-current={page === "assistant" ? "page" : undefined}>Assistant</a>

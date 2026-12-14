@@ -30,7 +30,7 @@ function usePage() {
 
 // State that outlives a page switch lives here: an answer keeps streaming and
 // uploads keep going while the other page is open.
-export default function Workspace({ user, company, onSignOut, onExpired }) {
+export default function Workspace({ user, company, brand, onBrandChange, onSignOut, onExpired }) {
   const admin = isAdmin(user.role);
   const requested = usePage();
   const page = ["admin", "team"].includes(requested) && !admin ? "assistant" : requested;
@@ -254,6 +254,7 @@ export default function Workspace({ user, company, onSignOut, onExpired }) {
         page={page}
         user={user}
         company={company}
+        brand={brand}
         documentCount={documents?.length}
         history={history}
         currentThread={threadId}
@@ -290,6 +291,8 @@ export default function Workspace({ user, company, onSignOut, onExpired }) {
         <Team me={user} onExpired={onExpired} />
       ) : page === "settings" ? (
         <Settings
+          brand={admin ? brand : null}
+          onBrandChange={onBrandChange}
           onExpired={onExpired}
           hasHistory={history.length > 0}
           onClearHistory={() => updateHistory(() => [])}

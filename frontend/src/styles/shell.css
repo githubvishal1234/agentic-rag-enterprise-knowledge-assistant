@@ -51,6 +51,16 @@
   color: #fff;
 }
 
+/* A company's own logo, on a light tile so dark logos stay visible. */
+.brand-logo {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 2px;
+  object-fit: contain;
+  background: #fff;
+}
+
 .sidebar nav {
   display: grid;
   gap: 2px;

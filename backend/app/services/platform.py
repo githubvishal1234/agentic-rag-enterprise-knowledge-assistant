@@ -105,6 +105,10 @@ class Platform:
                     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
                     PRIMARY KEY (workspace_id, source, group_id));
             """)
+            # Added after the first release; older files gain the column.
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(workspaces)")}
+            if "accent" not in columns:
+                db.execute("ALTER TABLE workspaces ADD COLUMN accent TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=30)
@@ -127,7 +131,15 @@ class Platform:
         return self._one("SELECT 1 AS found FROM workspaces LIMIT 1") is not None
 
     def workspace(self, workspace_id: str) -> dict | None:
-        return self._one("SELECT id, name FROM workspaces WHERE id = ?", workspace_id)
+        return self._one("SELECT id, name, accent FROM workspaces WHERE id = ?", workspace_id)
+
+    def update_workspace(self, workspace_id: str, name: str | None = None, accent: str | None = None) -> None:
+        with closing(self._connect()) as db, db:
+            if name is not None:
+                db.execute("UPDATE workspaces SET name = ? WHERE id = ?", (name, workspace_id))
+            if accent is not None:
+                # An empty string goes back to the default colour.
+                db.execute("UPDATE workspaces SET accent = ? WHERE id = ?", (accent or None, workspace_id))
 
     def create_workspace(self, company: str, name: str, email: str, password: str) -> dict:
         """A new company with its first person as owner. Returns that user."""
@@ -137,7 +149,7 @@ class Platform:
         workspace_id, now = secrets.token_hex(8), time.time()
         try:
             with closing(self._connect()) as db, db:
-                db.execute("INSERT INTO workspaces VALUES (?, ?, ?)", (workspace_id, company, now))
+                db.execute("INSERT INTO workspaces (id, name, created) VALUES (?, ?, ?)", (workspace_id, company, now))
                 user_id = self._insert_user(db, workspace_id, email, name, "owner", password)
         except sqlite3.IntegrityError:
             raise Conflict("That email already has an account. Sign in instead.")
