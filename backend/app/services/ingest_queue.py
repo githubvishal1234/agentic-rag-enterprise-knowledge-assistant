@@ -5,11 +5,16 @@ embeds each group of files in one call (about a third faster than file by
 file; embedding is nearly all the time) without holding the store lock, so
 questions keep being answered, and writes the index once per group.
 
-ponytail: one worker thread and jobs kept in memory. Files still queued when
-the server stops are dropped (the next start clears data/incoming) and have
-to be added again; use a persistent queue if uploads must survive restarts.
+Each job's files and a small job.json wait in data/incoming until they are
+read, so files still queued when the server stops are picked up again at the
+next start. A zip that was being read is read again; files from it that were
+already added then show as already added.
+
+ponytail: one worker thread per workspace; a shared job queue (e.g. a
+database table) if uploads need several workers or servers.
 """
 
+import json
 import logging
 import queue
 import shutil
@@ -42,7 +47,8 @@ def megabytes(size: int) -> str:
 
 
 class IngestQueue:
-    def __init__(self, data_dir: Path, store, store_lock, tables, activity):
+    def __init__(self, data_dir: Path, store, store_lock, tables, activity,
+                 document_limit=None, limit_access=None):
         self.data_dir = Path(data_dir)
         self.incoming = self.data_dir / "incoming"
         self.store = store
@@ -60,13 +66,13 @@ class IngestQueue:
         # added. Case doesn't count: on Windows and macOS Report.txt and
         # report.txt are the same file, and one would overwrite the other.
         self.claimed: set[str] = set()
-        # The plan's document limit, or None; set by the workspace.
-        self.document_limit = lambda: None
-        # Records which groups may read a document (source, group ids); set by
-        # the workspace. Called before the document becomes searchable.
-        self.limit_access = lambda source, group_ids: None
+        # The plan's document limit, or None.
+        self.document_limit = document_limit or (lambda: None)
+        # Records which groups may read a document (source, group ids).
+        # Called before the document becomes searchable.
+        self.limit_access = limit_access or (lambda source, group_ids: None)
 
-        shutil.rmtree(self.incoming, ignore_errors=True)
+        self._resume()
         self.worker = threading.Thread(target=self._run, name="ingest", daemon=True)
         self.worker.start()
 
@@ -109,6 +115,7 @@ class IngestQueue:
             entry["size_bytes"] = copied
             entry["path"] = path
 
+        self._save_job(job)
         with self.jobs_lock:
             self.jobs[job["id"]] = job
             for old in list(self.jobs)[:-KEEP_JOBS]:
@@ -120,6 +127,47 @@ class IngestQueue:
                 self.work.put((job, entry))
         self.work.put((job, None))  # marks the end of this job's files
         return job
+
+    def _save_job(self, job: dict) -> None:
+        """What's needed to pick the job up again after a restart."""
+
+        folder = self.incoming / job["id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "job.json").write_text(json.dumps({
+            "id": job["id"], "created_at": job["created_at"], "role": job["role"], "groups": job["groups"],
+            "files": [{"name": e["name"], "path": str(e["path"]), "size_bytes": e["size_bytes"]}
+                      for e in job["files"] if e.get("path")],
+        }), encoding="utf-8")
+
+    def _resume(self) -> None:
+        """Queue again the files of jobs that hadn't finished when the server stopped."""
+
+        if not self.incoming.exists():
+            return
+        with self.store_lock:
+            held = {d.metadata["source"].casefold() for d in self.store.documents}
+        for folder in sorted(self.incoming.iterdir(), key=lambda path: path.stat().st_mtime):
+            saved = folder / "job.json"
+            try:
+                record = json.loads(saved.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                shutil.rmtree(folder, ignore_errors=True)
+                continue
+            job = {**record, "files": [], "done": threading.Event(), "closed": False}
+            for item in record["files"]:
+                entry = self._entry(item["name"])
+                entry.update(size_bytes=item["size_bytes"], path=Path(item["path"]))
+                if item["name"].casefold() in held:
+                    entry.update(status="added", detail="Added before the server restarted")
+                elif not entry["path"].exists():
+                    entry.update(status="failed", error="Lost when the server restarted; add it again", code=500)
+                job["files"].append(entry)
+            self.jobs[job["id"]] = job
+            for entry in job["files"]:
+                if entry["status"] == "waiting":
+                    self.work.put((job, entry))
+            self.work.put((job, None))
+            logger.info("Picked up an unfinished upload of %d files", len(job["files"]))
 
     def _entry(self, name: str) -> dict:
         return {"name": name, "status": "waiting", "size_bytes": None, "chunks": None,

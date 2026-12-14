@@ -10,7 +10,7 @@ given as September's): that number does appear in what was looked up.
 
 import re
 
-SPACE = "[   ]"  # space, no-break, thin and narrow no-break space
+SPACE = "[ \u00a0\u2009\u202f]"  # space, no-break, thin and narrow no-break space
 NUMBER = re.compile(
     rf"(?<![\w.])(?P<sign>[-−])?(?P<int>\d{{1,3}}(?:(?:,|{SPACE})\d{{2,3}})*(?:(?:,|{SPACE})\d{{3}})|\d+)"
     rf"(?P<dec>\.\d+)?(?!\d|,\d)(?P<pct>\s?%)?"
@@ -66,7 +66,9 @@ def unchecked_figures(answer: str, looked_up: list[str]) -> list[str]:
         if not worth_checking(amount):
             continue
         candidates = [amount["value"]] + ([amount["value"] / 100] if amount["percent"] else [])
-        if not any(abs(c - k) <= amount["tolerance"] * (0.01 if c is not amount["value"] else 1)
+        # Signs are compared loosely: a liability shown as a positive amount
+        # is the same figure as its negative balance.
+        if not any(abs(abs(c) - abs(k)) <= amount["tolerance"] * (0.01 if c is not amount["value"] else 1)
                    for c in candidates for k in known):
             if amount["text"] not in missing:
                 missing.append(amount["text"])

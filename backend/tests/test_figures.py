@@ -7,6 +7,7 @@ from app.rag.figures import amounts, unchecked_figures
 
 @pytest.mark.parametrize("text, value", [
     ("1,02,26,070", 10226070), ("10,226,070", 10226070), ("10 226 070", 10226070),
+    ("120\u202f000", 120000), ("1\u00a0004\u2009220", 1004220),
     ("Rs 44,800", 44800), ("₹1,004,220.50", 1004220.5), ("1.02 crore", 10200000),
     ("12.5 lakh", 1250000), ("3.4 million", 3400000), ("-250", -250), ("12.5%", 12.5),
 ])
@@ -42,3 +43,7 @@ def test_rounding_and_percentages():
     looked_up = ["margin 0.12345", "total 1234.567"]
     assert unchecked_figures("Margin 12.3%; total 1,234.57 or about 1,235.", looked_up) == []
     assert unchecked_figures("Margin 15%.", looked_up) == ["15%"]
+
+
+def test_liabilities_shown_as_positive():
+    assert unchecked_figures("Salaries payable: 40,000.50", ["Salaries Payable -40000.5"]) == []

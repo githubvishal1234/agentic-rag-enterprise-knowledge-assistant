@@ -58,10 +58,10 @@ class Workspace:
 
         self.activity = ActivityLog(self.data_dir / "app.sqlite")
         self.agent = build_agent(self.store, self.store_lock, SqliteSaver(self.connection), self.tables)
-        self.uploads = IngestQueue(self.data_dir, self.store, self.store_lock, self.tables, self.activity)
-        self.uploads.document_limit = lambda: plan().get("max_documents")
-        if limit_access:
-            self.uploads.limit_access = limit_access
+        self.uploads = IngestQueue(
+            self.data_dir, self.store, self.store_lock, self.tables, self.activity,
+            document_limit=lambda: plan().get("max_documents"), limit_access=limit_access,
+        )
 
     def purge(self, days: int) -> int:
         """Delete conversations (and their questions and ratings) older than
