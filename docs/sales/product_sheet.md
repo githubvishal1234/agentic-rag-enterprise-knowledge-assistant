@@ -30,6 +30,8 @@ same questions every week.
 | **See how it's used** | A dashboard of questions, answer times, AI usage and ratings; admins see every question and upload. |
 | **Your data, your call** | Owners download everything as one file or delete the company for good. |
 | **Plans** | Limits on people, documents and questions a month, set per company by the provider. |
+| **Accountability** | A history of who changed what; conversations deleted after a period the company chooses. |
+| **Flags doubtful figures** | An amount in an answer that nothing looked up supports is marked for checking. |
 
 ## Measured on test documents
 
@@ -54,6 +56,7 @@ show the product works as designed, not how it will do on your documents.
 
 ## Not included yet
 
-Single sign-on (Microsoft or Google), sending emails (invitation and
-password reset links are copied and sent by an admin), online payments, reading scanned PDFs, and connecting to SharePoint or
-Google Drive. Documents are uploaded, not synced.
+Single sign-on (Microsoft or Google), online payments, reading scanned PDFs,
+and connecting to SharePoint or Google Drive. Documents are uploaded, not
+synced. Emails need an email provider's settings; without them, admins send
+invitation and reset links themselves.

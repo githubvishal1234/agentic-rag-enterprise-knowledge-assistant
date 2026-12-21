@@ -31,6 +31,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import InjectedState, ToolNode
 
 from app.rag import llm
+from app.rag.figures import unchecked_figures
 from app.services import accounting
 from app.services.activity import answer_status
 from app.services.table_store import TableStore, describe
@@ -574,6 +575,11 @@ def summarize_turn(messages: list[BaseMessage]) -> dict:
         "looked_at": [] if citations or answer_status(
             answer, 0, answer in (GAVE_UP_ANSWER, NO_ANSWER)
         ) != "answered" else looked_at(turn),
+        # Amounts that match nothing the tools returned (or the question):
+        # made up or worked out in the model's head.
+        "unchecked_figures": unchecked_figures(
+            answer, [turn[0].text, *(m.text for m in turn if isinstance(m, ToolMessage))]
+        ),
         # What was computed, so the figures can be checked.
         "workings": [
             message.artifact["working"]

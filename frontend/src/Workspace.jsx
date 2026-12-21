@@ -31,7 +31,9 @@ function usePage() {
 
 // State that outlives a page switch lives here: an answer keeps streaming and
 // uploads keep going while the other page is open.
-export default function Workspace({ user, company, brand, operator, onBrandChange, onSignOut, onExpired }) {
+export default function Workspace({
+  user, company, brand, operator, emailEnabled, onBrandChange, onSignOut, onExpired,
+}) {
   const admin = isAdmin(user.role);
   const requested = usePage();
   const allowed = (name) => (name === "operator" ? operator : !["admin", "team"].includes(name) || admin);
@@ -295,7 +297,7 @@ export default function Workspace({ user, company, brand, operator, onBrandChang
       ) : page === "operator" ? (
         <Operator me={{ workspaceId: brand?.id }} onExpired={onExpired} />
       ) : page === "team" ? (
-        <Team me={user} onExpired={onExpired} />
+        <Team me={user} emailEnabled={emailEnabled} onExpired={onExpired} />
       ) : page === "settings" ? (
         <Settings
           owner={user.role === "owner"}

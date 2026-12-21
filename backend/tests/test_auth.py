@@ -271,3 +271,33 @@ def test_changing_your_password_signs_out_other_sessions(client):
     assert client.post("/account/password", json={"current": OWNER["password"], "new": "brand-new-pass"}).status_code == 200
     assert client.get("/documents").status_code == 200
     assert elsewhere.get("/documents").status_code == 401
+
+
+def test_changes_are_recorded_for_admins(client, monkeypatch):
+    member = join(client)
+    member_id = member.get("/me").json()["user"]["id"]
+    hr = client.post("/groups", json={"name": "HR"}).json()
+    client.put(f"/groups/{hr['id']}/members", json={"user_ids": [member_id]})
+    client.post("/ingest", files={"file": ("pay.txt", b"Pay.")}, data={"group_ids": [hr["id"]]})
+    client.put("/documents/pay.txt/access", json={"group_ids": []})
+    client.patch(f"/team/users/{member_id}", json={"role": "admin"})
+    client.delete("/documents/pay.txt")
+    monkeypatch.setenv("ASSISTANT_OPERATOR_EMAILS", OWNER["email"])
+    client.patch(f"/operator/workspaces/{client.get('/me').json()['workspace']['id']}", json={"max_users": 9})
+
+    actions = [c["action"] for c in reversed(client.get("/admin/changes").json())]
+    assert actions == [
+        "Created the company account Northwind",
+        "Created an invitation to join as a member",
+        "Joined as a member",
+        "Created the group HR",
+        "Set the members of HR: member@example.com",
+        "Uploaded pay.txt, limited to HR",
+        "Opened pay.txt to everyone",
+        "Changed member@example.com from member to admin",
+        "Removed pay.txt",
+        "Changed the plan: max users 9",
+    ]
+    actors = {c["actor"] for c in client.get("/admin/changes").json()}
+    assert actors == {OWNER["email"], "member@example.com", f"{OWNER['email']} (service provider)"}
+    assert join(client, email="m2@example.com").get("/admin/changes").status_code == 403

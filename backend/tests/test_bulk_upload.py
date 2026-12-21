@@ -180,3 +180,44 @@ def test_a_group_that_cannot_be_saved_is_rolled_back(client, monkeypatch):
     # Once saving works again the same files can be added.
     monkeypatch.undo()
     assert finished(client, client.post("/ingest/batch", files=text_files(3)).json()["id"])["counts"]["added"] == 3
+
+
+def test_unfinished_uploads_are_picked_up_after_a_restart(client):
+    import json
+
+    from conftest import restarted_app
+
+    client.post("/ingest", files={"file": ("already.txt", b"Added before the restart.")})
+    folder = workspace_of(client).data_dir
+    # What the queue leaves on disk when the server stops mid-upload.
+    job = folder / "incoming" / "abc123"
+    (job / "0").mkdir(parents=True)
+    (job / "0" / "waiting.txt").write_text("Still in the queue when the server stopped.", encoding="utf-8")
+    (job / "job.json").write_text(json.dumps({
+        "id": "abc123", "created_at": 1.0, "role": "owner", "groups": [],
+        "files": [
+            {"name": "waiting.txt", "path": str(job / "0" / "waiting.txt"), "size_bytes": 44},
+            {"name": "already.txt", "path": str(job / "1" / "already.txt"), "size_bytes": 25},
+            {"name": "gone.txt", "path": str(job / "2" / "gone.txt"), "size_bytes": 3},
+        ],
+    }), encoding="utf-8")
+
+    with restarted_app() as restarted:
+        listed = finished(restarted, "abc123")
+        assert statuses(listed) == {"waiting.txt": "added", "already.txt": "added", "gone.txt": "failed"}
+        assert {d["source"] for d in restarted.get("/documents").json()} == {"already.txt", "waiting.txt"}
+    assert not job.exists()  # cleared once done
+
+
+def test_upload_jobs_are_saved_until_done(client, monkeypatch):
+    import threading
+
+    gate = threading.Event()
+    original = ingest_queue.ingest_file
+    monkeypatch.setattr(ingest_queue, "ingest_file", lambda path: (gate.wait(5), original(path))[1])
+    job_id = client.post("/ingest/batch", files=text_files(2)).json()["id"]
+    saved = workspace_of(client).data_dir / "incoming" / job_id / "job.json"
+    assert saved.exists()
+    gate.set()
+    finished(client, job_id)
+    assert not saved.exists()

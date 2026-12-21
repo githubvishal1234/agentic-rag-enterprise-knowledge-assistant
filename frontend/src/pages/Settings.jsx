@@ -42,6 +42,8 @@ export default function Settings({ brand, owner, company, onDeleted, onBrandChan
 
         {brand && <Branding brand={brand} onChange={onBrandChange} onExpired={onExpired} />}
 
+        {brand && data && <Retention days={data.retention_days} onExpired={onExpired} />}
+
         <ChangePassword onExpired={onExpired} />
 
         {owner && <CompanyData company={company} onDeleted={onDeleted} />}
@@ -200,5 +202,48 @@ function CompanyData({ company, onDeleted }) {
         <button className="button danger" type="submit" disabled={typed !== company}>Delete {company}</button>
       </form>
     </section>
+  );
+}
+
+const KEEP = [[null, "Until deleted"], [30, "30 days"], [90, "90 days"], [180, "6 months"], [365, "1 year"]];
+
+// Admins: how long conversations and the question log are kept.
+function Retention({ days, onExpired }) {
+  const [value, setValue] = useState(days ?? "");
+  const [message, setMessage] = useState(null);
+
+  async function save(event) {
+    event.preventDefault();
+    setMessage(null);
+    try {
+      const result = await request("/account/retention", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ days: value === "" ? null : Number(value) }),
+      });
+      setMessage({
+        ok: true,
+        text: result.deleted ? `Saved. ${result.deleted} older conversations were deleted.` : "Saved.",
+      });
+    } catch (failure) {
+      if (failure.status === 401) return onExpired();
+      setMessage({ ok: false, text: failure.message });
+    }
+  }
+
+  return (
+    <form className="password-form branding" onSubmit={save}>
+      <h2>Keep conversations</h2>
+      <p className="muted">
+        Conversations, the questions in the Admin log, and their ratings are deleted once
+        their last question is older than this. The history of changes is kept.
+      </p>
+      <label htmlFor="keep">Keep for</label>
+      <select id="keep" value={value} onChange={(event) => setValue(event.target.value)}>
+        {KEEP.map(([n, label]) => <option key={label} value={n ?? ""}>{label}</option>)}
+      </select>
+      {message && <p className={message.ok ? "muted" : "error-text"} role="status">{message.text}</p>}
+      <button className="button" type="submit">Save</button>
+    </form>
   );
 }
