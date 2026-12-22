@@ -373,3 +373,11 @@ def test_answers_flag_figures_nothing_supports(agent, model):
 
     model.replies = [AIMessage("No figures here.")]
     assert ask(agent, "Hi")["unchecked_figures"] == []
+
+
+def test_follow_ups_may_use_figures_looked_up_before(agent, model):
+    model.replies = [calls(("calculate", {"expression": "96000 + 12800"})), AIMessage("Gross pay was 1,08,800.")]
+    assert ask(agent, "What was gross pay with the bonus?")["unchecked_figures"] == []
+
+    model.replies = [AIMessage("Yes: 1,08,800 is above the limit, and 1,09,900 would be too.")]
+    assert ask(agent, "Is that above the limit?")["unchecked_figures"] == ["1,09,900"]

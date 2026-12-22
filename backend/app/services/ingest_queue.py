@@ -387,8 +387,10 @@ class IngestQueue:
         # Done once its end marker has been reached and every file has finished;
         # the last files may still be in a group waiting to be committed.
         if job["closed"] and all(entry["status"] in FINISHED for entry in job["files"]):
-            job["done"].set()
+            # Cleared first: once a job says it's done, nothing of it is left
+            # to be picked up again after a restart.
             shutil.rmtree(self.incoming / job["id"], ignore_errors=True)
+            job["done"].set()
 
     # --- Reading state -------------------------------------------------------
 

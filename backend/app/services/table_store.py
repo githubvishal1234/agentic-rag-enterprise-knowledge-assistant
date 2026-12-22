@@ -19,6 +19,8 @@ ALLOWED_ACTIONS = {
     sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
     sqlite3.SQLITE_RECURSIVE,
 }
+# A row limit the model put at the end of its query: LIMIT 5, LIMIT 5 OFFSET 10.
+ROW_LIMIT = re.compile(r"\blimit\s+\d+(\s*(,|offset)\s*\d+)?[\s;]*$", re.I)
 BLOCKED_FUNCTIONS = {"load_extension", "readfile", "writefile", "randomblob", "zeroblob", "fts3_tokenizer"}
 
 
@@ -142,7 +144,10 @@ class TableStore:
             return [dict(row) for row in db.execute(f"SELECT * FROM {quoted(name)}")]
 
     def query(self, sql: str, hidden: frozenset[str] | set[str] = frozenset()) -> dict:
-        """Run one SELECT. {"columns", "rows", "truncated", "tables"}.
+        """Run one SELECT. {"columns", "rows", "truncated", "matched", "tables"}.
+
+        `matched` is how many rows the query finds without its own LIMIT or
+        ours (None if counting them failed), so a partial result can say so.
 
         Tables named in `hidden` (from documents the person may not read), the
         list of tables and SQLite's own schema can't be read.
@@ -175,6 +180,7 @@ class TableStore:
                 if cursor.description is None:
                     raise ValueError("Only a single SELECT is allowed.")
                 rows = cursor.fetchmany(MAX_RESULT_ROWS + 1)
+                columns = [column[0] for column in cursor.description]
             except (sqlite3.Error, sqlite3.Warning) as error:
                 message = str(error)
                 if "interrupted" in message:
@@ -183,12 +189,22 @@ class TableStore:
                     message = "only SELECT on the listed tables is allowed"
                 raise ValueError(f"Query failed: {message}")
 
+            matched, limit = len(rows), ROW_LIMIT.search(sql)
+            if rows and (limit or matched > MAX_RESULT_ROWS):
+                whole = sql[:limit.start()] if limit else sql.rstrip().rstrip(";")
+                try:
+                    # On lines of their own, so a trailing -- comment can't hide the bracket.
+                    matched = db.execute(f"SELECT COUNT(*) FROM (\n{whole}\n)").fetchone()[0]
+                except (sqlite3.Error, sqlite3.Warning):
+                    matched = None
+
         return {
-            "columns": [column[0] for column in cursor.description],
+            "columns": columns,
             "rows": [
                 [round(v, 6) if isinstance(v, float) else v for v in row]
                 for row in rows[:MAX_RESULT_ROWS]
             ],
             "truncated": len(rows) > MAX_RESULT_ROWS,
+            "matched": matched,
             "tables": sorted(used & {table["name"] for table in self.tables()}),
         }

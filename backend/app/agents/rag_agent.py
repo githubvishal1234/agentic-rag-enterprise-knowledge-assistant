@@ -106,6 +106,16 @@ WRAP_UP_PROMPT = (
     "the answer, say that you could not find it in the documents."
 )
 
+# With tables, "no more tools" makes the model answer from half a table: it was
+# told so after seeing 5 of 17 rows, and gave August's figures as September's.
+TABLE_WRAP_UP_PROMPT = (
+    " You have used most of your steps for this question. Do not search or "
+    "read documents again. If the answer needs a table row you have not "
+    "looked up, or a total you have not computed, get it now with one "
+    "query_table call; otherwise answer from the results you have. If they do "
+    "not contain the answer, say that you could not find it in the documents."
+)
+
 # The last round offers no tools, so the model answers from what it found
 # instead of the work being thrown away.
 FINAL_ROUND_PROMPT = (
@@ -367,7 +377,8 @@ def build_agent(
         totals, counts, averages, filters and groupings. Table and column
         names come from list_tables. Dates are text as YYYY-MM-DD. Match text
         loosely, e.g. account LIKE '%rent%', and check which rows matched.
-        Shows at most 50 rows, so aggregate in SQL."""
+        To use one row's figures, select that row with WHERE instead of
+        listing rows. Shows at most 50 rows, so aggregate in SQL."""
 
         if needs_statement(state["messages"]):
             raise ValueError(STATEMENT_FIRST)
@@ -380,12 +391,19 @@ def build_agent(
         lines += [" | ".join("" if v is None else str(v) for v in row) for row in result["rows"]]
         if not result["rows"]:
             lines.append("(no rows matched)")
-        if result["truncated"]:
-            lines.append("(more rows exist; do not total these by hand, aggregate in SQL)")
+        shown, matched = len(result["rows"]), result["matched"]
+        if matched is None or matched > shown:
+            # Without this the model takes the rows it sees for all of them, and
+            # gives a neighbouring row's figures for one it never looked up.
+            missing = f"only {shown} of the {matched} rows this query matches" if matched else "not all the rows"
+            lines.append(
+                f"(These are {missing}. The others were NOT looked up: for a row that isn't here, "
+                "query again with WHERE; never fill it in from these. For totals, aggregate in SQL.)"
+            )
         lines += [f"Note: {note}" for note in notes]
         return "\n".join([*lines, how]).strip(), {"chunks": chunks, "working": {
             "kind": "query", "sql": sql, "columns": result["columns"], "rows": result["rows"],
-            "truncated": result["truncated"], "notes": notes, "sources": sources,
+            "truncated": result["truncated"], "matched": matched, "notes": notes, "sources": sources,
         }}
 
     @tool(response_format="content_and_artifact")
@@ -439,7 +457,10 @@ def build_agent(
             rounds_used(state["messages"]) >= WRAP_UP_AFTER
             or rounds_used(state["messages"], LOOKUPS) >= MAX_LOOKUP_ROUNDS
         ):
-            prompt += FINAL_ROUND_PROMPT if last_round else WRAP_UP_PROMPT
+            prompt += (
+                FINAL_ROUND_PROMPT if last_round
+                else TABLE_WRAP_UP_PROMPT if has_tables else WRAP_UP_PROMPT
+            )
         messages = [SystemMessage(prompt), *state["messages"]]
 
         if config["configurable"].get("stream_text"):
@@ -575,10 +596,11 @@ def summarize_turn(messages: list[BaseMessage]) -> dict:
         "looked_at": [] if citations or answer_status(
             answer, 0, answer in (GAVE_UP_ANSWER, NO_ANSWER)
         ) != "answered" else looked_at(turn),
-        # Amounts that match nothing the tools returned (or the question):
-        # made up or worked out in the model's head.
+        # Amounts that match nothing the tools returned (or the questions):
+        # made up or worked out in the model's head. The whole conversation
+        # counts, because a follow-up may use what was looked up before.
         "unchecked_figures": unchecked_figures(
-            answer, [turn[0].text, *(m.text for m in turn if isinstance(m, ToolMessage))]
+            answer, [m.text for m in messages if isinstance(m, (HumanMessage, ToolMessage))]
         ),
         # What was computed, so the figures can be checked.
         "workings": [

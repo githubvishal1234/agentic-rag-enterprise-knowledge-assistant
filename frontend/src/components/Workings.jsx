@@ -42,7 +42,14 @@ function Query({ working }) {
         </table>
       </div>
       {working.rows.length === 0 && <p className="muted">No rows matched.</p>}
-      {working.truncated && <p className="muted">Only the first {working.rows.length} rows are shown.</p>}
+      {working.matched > working.rows.length ? (
+        <p className="muted">
+          These are {working.rows.length} of the {asNumber.format(working.matched)} rows that match. The
+          rest weren't looked up.
+        </p>
+      ) : working.truncated && (
+        <p className="muted">Only the first {working.rows.length} rows are shown.</p>
+      )}
     </>
   );
 }

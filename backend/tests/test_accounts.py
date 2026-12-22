@@ -73,8 +73,25 @@ def test_long_tables_are_totalled_not_sampled(tmp_path):
     store = store_of(tmp_path, rows)
 
     assert store.query("SELECT SUM(cost) FROM x_sheet1")["rows"] == [[500500]]
-    listing = store.query("SELECT * FROM x_sheet1")
-    assert len(listing["rows"]) == 50 and listing["truncated"]
+    listing = store.query("SELECT * FROM x_sheet1 -- every row")
+    assert len(listing["rows"]) == 50 and listing["truncated"] and listing["matched"] == 1000
+
+
+@pytest.mark.parametrize("sql, shown, matched", [
+    ("SELECT * FROM general_ledger", 20, 20),
+    ("SELECT * FROM general_ledger LIMIT 5", 5, 20),
+    ("select * from general_ledger limit 5 offset 2 ;", 5, 20),
+    ("SELECT * FROM general_ledger LIMIT 2, 5", 5, 20),
+    ("SELECT * FROM general_ledger LIMIT 100", 20, 20),
+    ("SELECT account FROM general_ledger WHERE account = 'Rent Expense' ORDER BY debit DESC LIMIT 1", 1, 2),
+    ("SELECT account, SUM(debit) FROM general_ledger GROUP BY account LIMIT 3", 3, 11),
+    ("SELECT date FROM general_ledger UNION ALL SELECT date FROM general_ledger LIMIT 4", 4, 40),
+    ("SELECT * FROM (SELECT * FROM general_ledger LIMIT 5)", 5, 5),  # a limit inside is part of the question
+    ("SELECT * FROM general_ledger WHERE account = 'None' LIMIT 5", 0, 0),
+])
+def test_queries_say_how_many_rows_they_left_out(ledger, sql, shown, matched):
+    result = ledger.query(sql)
+    assert (len(result["rows"]), result["matched"]) == (shown, matched)
 
 
 @pytest.mark.parametrize("sql", [
@@ -269,6 +286,41 @@ def test_tables_with_the_same_columns_are_totalled_in_one_query(tmp_path, model,
     assert listing.content.endswith("UNION ALL (check they belong to the same company and period): finance, sales")
     [total] = tool_messages(model.requests[2])[1:]
     assert "total\n175.0" in total.content and "finance.csv" in total.content and "sales.csv" in total.content
+
+
+def test_the_model_is_told_when_its_limit_hid_rows(tmp_path, model, docs_dir, embedding_service):  # noqa: F811
+    # What went wrong: LIMIT 5 returned SF-SAL-02's July and August rows, and
+    # the model gave August's figures as September's, which it never looked up.
+    register = docs_dir.parent / "payroll_test/payroll_documents/sales/sales_payroll_register.csv"
+    store = TableStore(tmp_path / "t.sqlite")
+    store.add(register.name, extract_tables(str(register)))
+    agent = rag_agent.build_agent(FaissVectorStore(embedding_service), Lock(), tables=store)
+    model.replies = [
+        calls(("query_table", {"sql": "SELECT * FROM sales_payroll_register LIMIT 5"}),
+              ("query_table", {"sql": "SELECT * FROM sales_payroll_register WHERE employee_id = 'SF-SAL-02'"})),
+        AIMessage("Done."),
+    ]
+
+    result = ask(agent, "What was SF-SAL-02's net pay in September 2025?")
+
+    peek, whole = tool_messages(model.requests[1])
+    assert "only 5 of the 17 rows this query matches" in peek.content and "NOT looked up" in peek.content
+    assert "NOT looked up" not in whole.content and "90040.0" in whole.content
+    assert [w["matched"] for w in result["workings"]] == [17, 3]
+
+
+def test_with_tables_a_missing_row_can_still_be_looked_up_near_the_end(ledger, model, embedding_service):  # noqa: F811
+    # "Do not call any more tools" made the model answer from half a table.
+    agent = rag_agent.build_agent(FaissVectorStore(embedding_service), Lock(), tables=ledger)
+    model.replies = [
+        *(calls(("search_documents", {"query": f"try {n}"})) for n in range(rag_agent.MAX_LOOKUP_ROUNDS)),
+        AIMessage("Done."),
+    ]
+    ask(agent, "What was the rent in May?")
+
+    prompts = [request[0].content for request in model.requests]
+    assert rag_agent.TABLE_WRAP_UP_PROMPT in prompts[-1] and rag_agent.WRAP_UP_PROMPT not in prompts[-1]
+    assert rag_agent.TABLE_WRAP_UP_PROMPT not in prompts[0]
 
 
 def test_companies_are_never_mixed(ledger, model, docs_dir, embedding_service):  # noqa: F811
